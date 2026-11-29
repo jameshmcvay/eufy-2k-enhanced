@@ -1,7 +1,8 @@
 # Compatibility and validation
 
-This is a development preview for T8400P (fixed) and T8410P (Pan/Tilt) cameras
-on the reviewed vendor 2.3.2.4 base. No other model or version is supported.
+Tested on one T8400P (fixed) and one T8410P (Pan/Tilt). Images are built on
+Eufy's 2.3.2.6 firmware, and installation has only been done from stock
+2.3.2.4. No other model or version is supported.
 A matching CPU family is not sufficient evidence of compatibility.
 
 | Capability | Current evidence | Limit |
@@ -13,7 +14,8 @@ A matching CPU family is not sufficient evidence of compatibility.
 | RTSP decoding | Fixed has a ten-minute two-client HEVC/48 kHz pass at 1080p20, with measured video intervals within 50±2 ms | Original intermittent client-startup failure and sustained continuity remain open; 25 fps gaps are not resolved |
 | ONVIF | Discovery, authentication, event snapshots and persistence tested; one recorder integration confirmed | Not certified; broader recorder, overflow, reconnect and cold-boot testing remains |
 | SD recording coexistence | Shares the RTSP video encoder; earlier card-removal checks retained streaming | Current-image SD-absent startup and extended storage testing remain |
-| Optional plain MP4 / shared 48 kHz audio | Fixed-camera HEVC/H.264 selection, RTSP/MP4 decoding, rotation, persistent reboots and coordinated stop passed; earlier combined-profile Home live/HSV sound was owner-confirmed | Current-image Home live/HSV confirmation, physical A/V sync and Pan/Tilt acceptance remain |
+| Optional plain MP4 / shared 48 kHz audio | Both models run HEVC, plain MP4 and 48 kHz audio every day; in one watch (34 hours on the fixed camera, 25 on Pan/Tilt) they saved 776 motion clips, none empty. Clips download with `eufyctl footage` and play as ordinary MP4 | Lip sync has not been measured |
+| HomeKit Talk | Both models played Home's voice through the speaker at 24 kHz, and one also at 16 kHz, with no decoder errors; the delay was judged at under a second | Not measured beside RTSP and SD recording; chimes, echo and Home's Mute and Volume are untested |
 | Plain MP4 retention and full-filesystem recovery | Fixed-camera isolated filesystem tests passed real ENOSPC recovery, resumed HEVC/AAC48 decoding and oldest-file retention with active/unrelated files preserved | Synthetic footage only; physical card removal/reinsertion and equivalent Pan/Tilt validation remain |
 | Camera internet isolation | Bounded trials with automatic restoration are implemented | Permanent isolation is disabled pending clock and recovery validation |
 | USB recovery | Research tools exist | The tested OTG route did not work; not a recovery guarantee |
@@ -26,9 +28,9 @@ not promises about decoded frame cadence, visual quality or Apple's stored clips
 The optional `steady20` profile changes both video paths to 20 fps while retaining
 those resolutions and bitrate targets, plain MP4/HEVC and shared 48 kHz audio.
 Its 25-frame GOP is 1.25 seconds. Fixed normal reboot, startup-failure fallback
-and explicit retry have passed. The newer storage-independent startup candidate
-is built and tested offline; physical absent-card boot and reinsertion remain
-unverified, and it has not replaced either camera's installed firmware.
+and explicit retry have passed. The fixed camera kept streaming when its card
+was pulled and resumed recording on a new one; a start-up with no card has
+not been tried.
 
 ## Remaining release work
 
@@ -43,5 +45,6 @@ unverified, and it has not replaced either camera's installed firmware.
 - Select a stable LAN time source and validate isolation startup, restoration,
   DHCP changes, discovery, clock behavior and hub-mediated Home remote access.
 
-Full internet blocking and stable frame pacing must not be described as completed
-features until those checks pass. No public firmware binary release is prepared.
+Full internet blocking and perfect frame pacing are not finished features
+until those checks pass. No firmware binaries are published; the toolkit
+builds the image on your Mac.

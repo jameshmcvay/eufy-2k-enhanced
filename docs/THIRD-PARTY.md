@@ -1,9 +1,9 @@
 # Third-party components
 
 This repository builds on existing projects and the camera's vendor firmware.
-A future project source license does not replace third-party notices or grant
-rights to redistribute vendor firmware. No vendor images or prebuilt personalized
-camera binaries are included in the public-source draft.
+The project's GPL-3.0 licence covers its own code. It does not replace
+third-party notices or grant rights to redistribute vendor firmware. No vendor
+images or prebuilt camera binaries are included.
 
 | Component | Use | Pin / notice location |
 | --- | --- | --- |

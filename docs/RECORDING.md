@@ -1,9 +1,9 @@
 # SD recording and audio
 
-The candidate supports native Eufy recording or unencrypted fragmented MP4.
-Native recording remains the default. Fixed-camera HEVC/plain-MP4 and 48 kHz
-AAC tests pass; final-image Home/HSV checks and Pan/Tilt promotion remain release
-gates. See the [release roadmap](ROADMAP.md).
+The camera records to its SD card in one of two formats: Eufy's own, which is
+encrypted, or ordinary fragmented MP4 that plays anywhere. Eufy's format stays
+the default after installation. Both of the project's cameras run plain MP4
+with HEVC video and 48 kHz AAC audio.
 
 ## Select the format
 
