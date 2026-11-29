@@ -1,4 +1,4 @@
-# Custom firmware and local control for Eufy Indoor Cam 2K
+# Eufy 2K Enhanced
 
 Custom firmware and a command-line toolkit for Eufy Indoor Cam 2K cameras.
 Run **HomeKit Secure Video, continuous RTSP and SD recording together**, talk
@@ -15,7 +15,7 @@ The camera does the streaming. A Mac is needed for installation and management,
 but does not need to stay running as a video bridge.
 
 **Release `v1.3-talk`, 29 November 2026.** Built on Eufy's 2.3.2.6
-firmware and tested on one camera of each model below. Nothing here is published. This is not an official Eufy product or an ONVIF-certified camera.
+firmware and tested on one camera of each model below. This is not an official Eufy product or an ONVIF-certified camera.
 
 <!-- support:start -->
 <!-- support:end -->

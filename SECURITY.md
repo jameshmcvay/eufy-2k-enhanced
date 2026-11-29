@@ -11,11 +11,8 @@ displays them; review terminal output before sharing it.
 
 ## Reporting a vulnerability
 
-Before public launch, the maintainer must enable a private reporting channel and
-publish its contact details here. This draft intentionally does not invent an
-email address or imply that a reporting channel is already monitored.
-
-Once enabled, use the repository's private security reporting feature for
+Report security problems privately with GitHub's **Report a vulnerability**
+button on this repository's Security tab, not in a public issue. Use it for
 credential exposure, authentication bypasses or unsafe update/recovery behavior.
 Do not disclose working exploit details in a public issue while arranging a
 private report. Include the affected model/base version and minimal sanitized

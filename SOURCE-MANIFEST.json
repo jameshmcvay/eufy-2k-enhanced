@@ -1,12 +1,12 @@
 {
   "schema": 2,
-  "source_commit": "9c459e0c79e9a539512ae28a36e09cc28bda9c01",
+  "source_commit": "667bcd841cf90d82eba7494d6dd0a013b77f73dd",
   "git_history_included": false,
   "donation_configured": false,
   "files": {
     ".gitignore": "f824071bde851e80504da826f7c71c5bd15ec9d09ca6846f02ee3210f66cdff3",
-    "README.md": "fae4fd6feb61dd314a29eebe26d87affcc160eea24e129b214db07adb4bf3ac1",
-    "SECURITY.md": "d9c96d410fa5f09ef577176b8398e6e4991b18be56eea9423698a0ad5af82977",
+    "README.md": "14658fd9537273f5135240111b4beb94994326189ae76f0f5bfde94879ebc349",
+    "SECURITY.md": "18b733945dcca6d19b073636902962c34f2c30be10dbc0ed8b930e27716a7eb1",
     "docs/ARCHITECTURE.md": "b1a6d2960636b486231addbd5388a29b6ddfb637f45d03135683e746213b6fd3",
     "docs/COMPATIBILITY.md": "3aca825b11ea6375dc526fd38082964136af74255bfb12e12463adb3aca2e189",
     "docs/ONVIF.md": "613a9a38c4c7d53dc6430e8442b02333a3782dc55b712f1ce9682ebe5becc299",
