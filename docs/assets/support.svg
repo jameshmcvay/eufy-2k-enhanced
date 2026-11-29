@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="40" viewBox="0 0 200 40" role="img" aria-label="Support development">
+  <rect width="200" height="40" rx="8" fill="#ffdd57"/>
+  <path d="M15 11h15v12a7.5 7.5 0 0 1-15 0zm15 2h3a4 4 0 0 1 0 8h-3" fill="none" stroke="#222" stroke-width="2"/>
+  <path d="M12 32h22" stroke="#222" stroke-width="2"/>
+  <text x="45" y="25" font-family="Arial, sans-serif" font-size="14" font-weight="600" fill="#222">Support development</text>
+</svg>

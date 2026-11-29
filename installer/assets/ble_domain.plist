@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>local.eufy.installer.ble-domain</string>
+  <key>CFBundleName</key><string>Eufy BLE Domain Roundtrip</string>
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>Temporarily change your camera's cloud server address and request restoration to its saved regional server. This changes persistent camera configuration but does not flash firmware.</string>
+</dict></plist>

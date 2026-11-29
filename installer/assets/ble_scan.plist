@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>local.eufy.ble-preflight</string>
+  <key>CFBundleName</key><string>Eufy BLE Preflight</string>
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>Discover your Eufy camera and optionally send a communication acknowledgement probe. No firmware or configuration changes.</string>
+</dict></plist>

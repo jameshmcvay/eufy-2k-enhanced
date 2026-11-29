@@ -1,0 +1,4 @@
+#!/bin/sh
+# The vendor upgrade worker invokes the bare name via system(). Its PATH points
+# here so a restarted server receives the same converter as the initial boot.
+exec /system/streaming-v1/boot.sh push

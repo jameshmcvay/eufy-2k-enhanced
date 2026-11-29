@@ -1,0 +1,22 @@
+# Local builds, dependency trees and camera data do not belong in Git.
+.DS_Store
+__pycache__/
+*.py[cod]
+node_modules/
+.env
+.env.*
+*.pem
+*.key
+ssh_key*
+known_hosts*
+session.json
+p2p-session.json
+*.img
+*.bin
+*.pcap
+*.pcapng
+*.mp4
+*.h264
+*.aac
+*.log
+rtsp-homekit/diagnostic/work/

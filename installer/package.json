@@ -1,0 +1,9 @@
+{
+  "name": "eufy-native-streaming-installer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Owner-operated installer for the experimental native streaming profile",
+  "engines": {"node": ">=20"},
+  "dependencies": {"eufy-security-client": "3.8.0"},
+  "scripts": {"test": "node --test tests/*.test.js"}
+}

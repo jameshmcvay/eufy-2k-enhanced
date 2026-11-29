@@ -1,0 +1,458 @@
+"""Owner-operated update of an enrolled, already-rooted camera via native OTA.
+
+No Bluetooth, cloud login or raw flash writes. Offline preparation builds files;
+confirmed updates drain recording before bulk storage work. A durable
+one-attempt journal precedes watchdog handoff and OTA dispatch.
+"""
+import hashlib,json,os,re,secrets,shutil,signal,time
+from pathlib import Path
+from common import HERE,DIAG,Stop,require,load,save,sha,private_dir,new_state,session,firmware_target,lock,progress
+import control,device
+import update_cleanup
+
+UPGRADE_SHA='8ba91ac9ffb0ef82bba382c3fd0008bda147b3692fd5d81a7c47a9d8ec03333d'
+
+# Exact vendor kernels a camera may be running before an update: the 2.3.2.4 and
+# 2.3.2.6 bases (sha256 of the uImage, its length). Moving between bases replaces one with the other.
+VENDOR_KERNELS={'c9fba652136d18b25c86c6aae710d2f01777259259af453657ea4be694de2183':1943300,
+                '81fb23e0a1d4565d4a00839741f00a1c5220e09548b901a28850f5441e8a0b8b':1943206}
+
+def remote(target,command,**kwargs):return control.ssh(target,command,**kwargs)
+def clean_kernel(before,after):
+    # dmesg is a ring: a shifted beginning is normal, but the last observed
+    # boundary must still exist exactly once or coverage cannot be established.
+    previous=before.splitlines();following=after.splitlines()
+    require(previous,'Missing kernel-log baseline.')
+    boundary=previous[-32:]
+    matches=[i for i in range(len(following)-len(boundary)+1) if following[i:i+len(boundary)]==boundary]
+    require(len(matches)==1,'Kernel log coverage was lost during staging; inspect before retrying.')
+    text='\n'.join(following[matches[0]+len(boundary):]).lower()
+    require(not any(s in text for s in ('timeout','i/o error','ext4-fs error','mmc error')),
+            'SD/controller errors appeared during staging. No update triggered; inspect the card.')
+
+def executor_policy(target):
+    """A local transaction may borrow the executor, never the cloud downloader."""
+    settings=control.settings(target)
+    disabled=settings.get('updater_disabled')=='yes'
+    require(settings.get('updater_disabled') in ('yes','no'), 'Updater policy is unknown.')
+    require(settings.get('updater_runtime')==('blocked' if disabled else 'enabled'),
+            'Updater policy has not taken effect; reboot before a local update.')
+    pid=remote(target,'pidof upgrade || true').strip()
+    require((not pid) if disabled else pid.isdecimal(),
+            'Native updater process does not match the persistent policy.')
+    return disabled
+
+
+def start_local_executor(target):
+    # Called only after verified payload staging and watchdog handoff. On any
+    # subsequent pre-trigger failure dispatch requests a normal reboot, which
+    # stops this worker and restores the persistent disabled startup policy.
+    require(executor_policy(target),'Local executor requires blocked cloud update entries.')
+    remote(target,'''set -eu
+ test -f /data/eufy-control/updater-disabled
+ test ! -L /data/eufy-control/updater-disabled
+ test -z "$(pidof upgrade || true)"
+ (trap '' HUP; export PATH=/system/streaming-v1:/system/bin:/bin:/sbin:/usr/bin:/usr/sbin; exec /system/bin/upgrade) </dev/null >/tmp/eufy-local-update-executor.log 2>&1 &
+ n=0
+ while test -z "$(pidof upgrade || true)"; do
+   n=$((n+1)); test "$n" -lt 11; sleep 1
+ done
+ pid=$(pidof upgrade)
+ case "$pid" in ''|*[!0-9]*) exit 1;; esac
+ test "$(readlink /proc/$pid/exe)" = /system/bin/upgrade
+''')
+
+
+def preflight(target,state):
+    control.identity(target)
+    require(remote(target,'cat /userdata/user_info/ota_label',binary=True)==bytes(4),'Native update pending or unknown.')
+    disabled=executor_policy(target)
+    boot=remote(target,'cat /proc/sys/kernel/random/boot_id').strip()
+    require(re.fullmatch('[0-9a-f-]{36}',boot),'Invalid boot identity.')
+    device.partitions(remote(target,'cat /proc/mtd'))
+    require(hashlib.sha256(remote(target,'cat /system/bin/upgrade',binary=True)).hexdigest()==UPGRADE_SHA,
+            'Native updater differs from the reviewed binary.')
+    remote(target,'''set -eu
+test "$(cat /tmp/eufy-streaming/status)" = confirmed
+test ! -e /data/eufy-streaming/boot-pending
+test ! -e /data/eufy-streaming/trial
+test ! -L /data/eufy-control/updater-disabled
+test ! -d /tmp/eufy-local-only
+test ! -e /data/eufy-control/network-boot-trial
+test ! -e /userdata/user_info/.eufy-rtsp-config-lock
+test ! -e /userdata/user_info/.eufy-motion-lock
+test ! -e /userdata/user_info/.eufy-osd-lock
+for f in /tmp/appfs.img /tmp/uImage /tmp/appfs.img.md5 /tmp/uImage.md5 /tmp/root-uclibc-1.1.ksquashfs /tmp/u-boot-with-spl.bin /userdata/user_info/ota_label.local-update; do
+ test ! -e "$f"
+ test ! -L "$f"
+done
+awk '$2=="/media/mmcblk0p1" && $3=="ext4" && $4~/(^|,)rw(,|$)/ {ok=1} END {exit !ok}' /proc/mounts
+''')
+    target_session=firmware_target(state)
+    for path in ('/userdata/user_info/info.ini','/userdatabak/user_info/info_bak.ini'):
+        cfg=device.ini(remote(target,'cat '+path))
+        require(cfg.get('indoorusrinfo','domain',fallback='').strip()==target_session['cloud_domain'],'Cloud domain differs from original region.')
+    return boot
+
+def read_rooted_target(target):
+    """Read migration identity over the already enrolled, pinned SSH transport."""
+    identity=control.identity(target)
+    require(target['port']==2222,'Migration requires the reviewed recovery SSH port.')
+    sn=device.ini(remote(target,'cat /param/dev_info/nv.ini')).get('dev_info','indoor_sn',fallback='').strip()
+    require(hashlib.sha256(sn.encode()).hexdigest()==identity['identity_sha256'],'Camera identity changed during migration.')
+    from common import DOMAINS
+    domains=[device.ini(remote(target,'cat '+p)).get('indoorusrinfo','domain',fallback='').strip()
+             for p in ('/userdata/user_info/info.ini','/userdatabak/user_info/info_bak.ini')]
+    require(domains[0] in DOMAINS and domains[0]==domains[1],'Original cloud region is not consistent; restore it before migration.')
+    device.partitions(remote(target,'cat /proc/mtd'))
+    remote(target,'cd /system/streaming-v1 && md5sum -c manifest.md5')
+    return {'schema':1,'transport':'pinned-ssh','station_sn':sn,'firmware':'2.3.2.4',
+            'cloud_domain':domains[0],'ssh_key_sha256':sha(Path(target['key']))}
+
+def create(target,camera,source=None):
+    original=Path(source or Path(target['key']).parent)
+    legacy=not source and not (original/'session.json').exists()
+    if legacy:
+        s=read_rooted_target(target)
+    else:
+        original=private_dir(original);s=session(original)
+        require(hashlib.sha256(s['station_sn'].encode()).hexdigest()==target['identity_sha256'],'Original installation belongs to a different camera.')
+        require(Path(target['key']).resolve()==(original/'ssh_key').resolve(),'Installation key does not match enrolled SSH identity.')
+    state=new_state()
+    if legacy:
+        save(state/'rooted-target.json',s)
+        save(state/'network.json',{'camera_ip':target['host']})
+    else:
+        for name in ('session.json','network.json'):
+            save(state/name,load(original/name))
+    for name,source in [('ssh_key',target['key']),('known_hosts',target['known_hosts'])]:
+        shutil.copyfile(source,state/name);(state/name).chmod(0o600)
+    import subprocess
+    (state/'ssh_key.pub').write_bytes(subprocess.check_output(['ssh-keygen','-y','-f',str(state/'ssh_key')]))
+    (state/'ssh_key.pub').chmod(0o600)
+    n=load(state/'network.json');n['camera_ip']=target['host'];save(state/'network.json',n)
+    save(state/'root-update.json',{'schema':1,'camera':camera,'identity_sha256':target['identity_sha256'],
+        'stage_dir':'/media/mmcblk0p1/.eufy-update-'+secrets.token_hex(8),'phase':'created'})
+    return state
+
+# home_security md5 -> folder holding the update helper for that running base.
+HELPER_BASES={'38fa5e1a9f288242b3f4921b11ae1643':DIAG/'base-2.3.2.4','d7e9fbdc10e624ea6e7fa1466dd2f5b6':DIAG}
+# Source, executable, whether it is built for the stage directory.
+HELPERS=(('card_probe.c','card-probe',False),('staged_readback.c','staged-readback',True),
+         ('staged_write.c','staged-write',True),('update_watchdog.c','update-watchdog',False))
+
+def helper_sources():
+    """Every file the helpers compile for any running base, local includes too."""
+    found=[]
+    pending=[DIAG/s for s,_,_ in HELPERS]+[home/'update_watchdog.c' for home in HELPER_BASES.values()]
+    while pending:
+        path=pending.pop()
+        if path in found:continue
+        found.append(path)
+        pending+=[path.parent/n for n in re.findall(r'#include "([^"]+)"',path.read_text())]
+    return sorted(found)
+
+def helpers(state,record,running=None):
+    from build import cache_dir
+    zig=next(state.glob('build-*/zig-aarch64-macos-0.14.1/zig'),None)
+    require(zig is not None,'Built compiler is missing; rebuild preparation.')
+    folder=state/'update-tools';folder.mkdir(mode=0o700,exist_ok=True)
+    import subprocess
+    base=[str(zig),'cc','-target','mipsel-linux.3.10-musleabi','-mcpu=mips32r2','-msoft-float','-static','-Os','-Wl,--build-id=none','-s']
+    for source,name,staged in HELPERS:
+        flags=['-DSTAGE_DIR="'+record['stage_dir']+'"'] if staged else []
+        home=HELPER_BASES[running] if running and source=='update_watchdog.c' else DIAG
+        subprocess.run([*base,*flags,'-I',str(home),str(home/source),'-o',str(folder/name)],check=True,capture_output=True)
+    b=load(state/'build.json')
+    if device.readback_mode(b)=='paced-v1':
+        # Use the exact already-built executable, not a separately rebuilt tool.
+        reader=Path(b['image']).parent/'verified/streaming-v1/flash-readback'
+        require(reader.is_file() and not reader.is_symlink(),'Verified firmware reader is missing.')
+        data=reader.read_bytes()
+        require(hashlib.sha256(data).hexdigest()==b['flash_readback']['sha256'] and
+                hashlib.md5(data).hexdigest()==b['flash_readback']['md5'],'Verified firmware reader changed.')
+        (folder/'flash-readback').write_bytes(data);(folder/'flash-readback').chmod(0o700)
+    return folder
+
+def checked_build(target,state):
+    from build_sources import current
+    b=load(state/'build.json')
+    require(current(b) and sha(Path(b['image']))==b['sha256'] and sha(Path(b['kernel']))==b['kernel_sha256'],'Build integrity/source mismatch.')
+    require(b['target_id_sha256']==target['identity_sha256'],'Image belongs to another camera.')
+    return b
+
+def pause_recording(target,state,boot):
+    # Record intent before the stop request. A transport failure can hide a
+    # successful drain; neither resume nor cancellation may silently assume
+    # that recording is still running. Rechecking an already stopped mapping
+    # is idempotent; firmware/reboot dispatches remain strictly one-attempt.
+    from recording_status import stop_for_restart
+    marker=state/'recording-pause.json'
+    previous=load(marker) if marker.exists() else {}
+    receipt={'phase':'stop-requesting','boot':boot}
+    save(marker,receipt)
+    if previous.get('phase')!='drained' or previous.get('boot')!=boot:
+        print('Finishing the current recording before preparing the update…',flush=True)
+    result=stop_for_restart(target,remote)
+    require(remote(target,'cat /proc/sys/kernel/random/boot_id').strip()==boot,
+            'Camera restarted while recording was stopping; prepare the update again.')
+    receipt.update(phase='drained',result=result)
+    save(marker,receipt)
+    save(state/'recording-stop.json',result)
+
+def report_recording_pause(state,root,camera):
+    if not (state/'recording-pause.json').exists() or (state/'root-update-attempt.json').exists():return
+    import shlex
+    reboot=shlex.join(['./eufyctl','--config-dir',str(root),'reboot',camera,'--apply'])
+    print('SD recording may be paused. Resume this update, or restore recording with:\n'+reboot,flush=True)
+
+def stage(target,state,record):
+    b=checked_build(target,state)
+    boot=preflight(target,state)
+    before=remote(target,'dmesg')
+    (state/'kernel-before-stage.log').write_text(before);(state/'kernel-before-stage.log').chmod(0o600)
+    require(re.fullmatch(r'/media/mmcblk0p1/\.eufy-update-[0-9a-f]{16}',record['stage_dir']),'Unsafe stage path.')
+    running=remote(target,'md5sum /system/bin/home_security').split()[0]
+    require(running in HELPER_BASES,'Camera executable is not a reviewed vendor base.')
+    tools=helpers(state,record,running)
+    # Helpers live only in a unique private RAM directory; no trigger paths yet.
+    runtime='/tmp/eufy-update-'+record['stage_dir'].rsplit('-',1)[1]
+    remote(target,'test ! -L '+runtime+'; umask 077; mkdir -p '+runtime)
+    for p in tools.iterdir():
+        remote(target,'umask 077; cat > '+runtime+'/'+p.name+'; chmod 700 '+runtime+'/'+p.name,input=p.read_bytes())
+        require(remote(target,'md5sum '+runtime+'/'+p.name).split()[0]==hashlib.md5(p.read_bytes()).hexdigest(),'Helper upload mismatch.')
+    reader_path=runtime+'/flash-readback' if device.readback_mode(b)=='paced-v1' else None
+    pause_recording(target,state,boot)
+    # Exact boot payload backups, never automatic rollback/replay.
+    backup=state/'before-update';backup.mkdir(mode=0o700,exist_ok=True)
+    for number,name,size in [(3,'appfs.img',0xe00000),(1,'kernel.img',0x280000)]:
+        command,timeout,bound=device.firmware_read_command(b,'appfs' if number==3 else 'kernel',reader_path)
+        require(bound==size,'Backup partition bound differs from firmware reader.')
+        with progress('Backing up the current '+('firmware' if number==3 else 'kernel')):
+            data=remote(target,command,binary=True,timeout=timeout)
+        require(len(data)==size,'Short pre-update flash readback.')
+        path=backup/name
+        if path.exists():require(path.read_bytes()==data,'Camera boot image changed since preparation.')
+        else:path.write_bytes(data);path.chmod(0o600)
+        if number==1:require(data.startswith(Path(b['kernel']).read_bytes()) or any(hashlib.sha256(data[:n]).hexdigest()==h for h,n in VENDOR_KERNELS.items()),'Current kernel is not an identical vendor kernel.')
+    require(json.loads(remote(target,runtime+'/card-probe',timeout=40))['verified_direct_read'],'SD direct-read probe failed.')
+    sd=record['stage_dir'];require(re.fullmatch(r'/media/mmcblk0p1/\.eufy-update-[0-9a-f]{16}',sd),'Unsafe stage path.')
+    remote(target,"set -e; free=$(/bin/busybox df -k /media/mmcblk0p1 | awk 'END {print $4}'); case \"$free\" in ''|*[!0-9]*) exit 1;; esac; test \"$free\" -ge 32768; test ! -L "+sd+'; umask 077; mkdir -p '+sd)
+    payloads={}
+    for name,path in [('appfs.img',Path(b['image'])),('uImage',Path(b['kernel']))]:
+        data=path.read_bytes();digest=hashlib.md5(data).hexdigest()
+        print('Staging and direct-reading '+name+'…',flush=True)
+        written=json.loads(remote(target,runtime+'/staged-write '+name+' '+str(len(data)),input=data,timeout=150))
+        require(written.get('bytes')==len(data) and written.get('paced') is True
+                and written.get('flash_written') is False,'Paced staging did not complete; no update triggered.')
+        save(state/('staged-write-'+name+'.json'),written)
+        back=remote(target,runtime+'/staged-readback '+name,binary=True,timeout=90)
+        require(back==data,'SD direct-read mismatch; no update triggered.')
+        payloads[name]={'bytes':len(data),'md5':digest,'sha256':hashlib.sha256(data).hexdigest()}
+    after=remote(target,'dmesg')
+    (state/'kernel-after-stage.log').write_text(after);(state/'kernel-after-stage.log').chmod(0o600)
+    clean_kernel(before,after)
+    save(state/'kernel-review.json',{'passed':True,'before_sha256':hashlib.sha256(before.encode()).hexdigest(),'after_sha256':hashlib.sha256(after.encode()).hexdigest()})
+    require(preflight(target,state)==boot,'Camera rebooted during staging.')
+    pid=remote(target,'pidof home_security').strip();require(pid.isdecimal(),'Ambiguous camera application PID.')
+    wd=runtime+'/update-watchdog '+pid
+    require(json.loads(remote(target,wd+' inspect'))['stock_code'],'Watchdog handoff is not in its original state.')
+    require(json.loads(remote(target,wd+' check'))['result']==0,'Watchdog preflight refused; no flash triggered.')
+    record.update(phase='prepared',boot=boot,pid=pid,runtime=runtime,payloads=payloads,image_sha256=b['sha256'],
+                  helper_md5={p.name:hashlib.md5(p.read_bytes()).hexdigest() for p in tools.iterdir()})
+    save(state/'root-update.json',record)
+    return record
+
+def dispatch(target,state,record):
+    require(not (state/'root-update-attempt.json').exists(),'An update was already attempted; verify only, never replay.')
+    require(preflight(target,state)==record['boot'],'Camera rebooted; prepare again before update.')
+    require(remote(target,'pidof home_security').strip()==record['pid'],'Camera application restarted; prepare again.')
+    b=load(state/'build.json');require(b['sha256']==record['image_sha256'],'Prepared image changed.')
+    from build_sources import current
+    require(current(b),'Firmware sources changed after preparation.')
+    for name,digest in record['helper_md5'].items():
+        require(name in ('card-probe','staged-readback','staged-write','update-watchdog','flash-readback') and re.fullmatch('[0-9a-f]{32}',digest),'Invalid helper receipt.')
+        require(remote(target,'md5sum '+record['runtime']+'/'+name).split()[0]==digest,'Staged helper changed.')
+    # Includes legacy prepared sessions that staged while recording was active.
+    # Stop before the potentially slow direct reads, not only before OTA.
+    pause_recording(target,state,record['boot'])
+    before=remote(target,'dmesg')
+    for name,expected in record['payloads'].items():
+        print('Final SD readback: '+name+'…',flush=True)
+        data=remote(target,record['runtime']+'/staged-readback '+name,binary=True,timeout=90)
+        require(len(data)==expected['bytes'] and hashlib.sha256(data).hexdigest()==expected['sha256'],'Staged image changed; no flash triggered.')
+    clean_kernel(before,remote(target,'dmesg'))
+    # Publish the irreversible-attempt journal BEFORE handoff or trigger files.
+    disabled=executor_policy(target)
+    attempt={'phase':'preparing-trigger','boot_before':record['boot'],'image_sha256':b['sha256'],'automatic_retry_allowed':False,'updater_disabled_before':disabled}
+    save(state/'root-update-attempt.json',attempt)
+    wd=record['runtime']+'/update-watchdog '+record['pid'];armed=False;trigger=False
+    old_handler=signal.getsignal(signal.SIGINT)
+    signal.signal(signal.SIGINT,lambda *_:print('Update in progress; leave power connected. Dispatch will not be repeated.',flush=True))
+    try:
+        for name,item in record['payloads'].items():
+            remote(target,'set -e; umask 077; cat > /tmp/'+name+'.md5',input=item['md5'].encode())
+            require(remote(target,'cat /tmp/'+name+'.md5').strip()==item['md5'],'Checksum sidecar readback failed.')
+        remote(target,'set -e; ln -s '+record['stage_dir']+'/appfs.img /tmp/appfs.img; ln -s '+record['stage_dir']+'/uImage /tmp/uImage; sync')
+        armed=True;attempt['phase']='watchdog-handoff-requested';save(state/'root-update-attempt.json',attempt)
+        require(json.loads(remote(target,wd+' arm'))['result']==0,'Native watchdog handoff failed.')
+        for _ in range(12):
+            if json.loads(remote(target,wd+' inspect'))['native_disable_confirmed']:break
+            time.sleep(1)
+        else:raise Stop('Native watchdog disable was not confirmed.')
+        if disabled:
+            attempt['phase']='local-executor-starting';save(state/'root-update-attempt.json',attempt)
+            start_local_executor(target)
+        require(remote(target,'cat /userdata/user_info/ota_label',binary=True)==bytes(4),'OTA label changed before dispatch.')
+        remote(target,'set -e; umask 077; cat > /userdata/user_info/ota_label.local-update; sync',input=bytes([2,0,0,0]))
+        attempt['phase']='trigger-dispatching';save(state/'root-update-attempt.json',attempt);trigger=True
+        try:remote(target,'set -e; mv /userdata/user_info/ota_label.local-update /userdata/user_info/ota_label; sync',timeout=20)
+        except (Stop,OSError):pass # Transport failure is ambiguous: verify, never replay.
+        print('Native update dispatched. Waiting for reboot and firmware readback; keep power connected.',flush=True)
+    except BaseException:
+        if armed and not trigger:
+            # Native watchdog may be disabled; recover through a normal reboot.
+            attempt['phase']='pre-trigger-failed-reboot-requested';save(state/'root-update-attempt.json',attempt)
+            try:remote(target,'sync; reboot',timeout=10)
+            except Exception:pass
+        raise
+    finally:signal.signal(signal.SIGINT,old_handler)
+
+def verify(target,state):
+    attempt=load(state/'root-update-attempt.json')
+    require(attempt['phase']=='trigger-dispatching','No verified dispatch checkpoint. Inspect the saved attempt; no automatic replay.')
+    def checkpoint(stage):
+        attempt['verification_stage']=stage
+        save(state/'root-update-attempt.json',attempt)
+    if 'observed_boot' in attempt:
+        checkpoint('checking-observed-boot')
+        boot=attempt['observed_boot']
+        require(isinstance(boot,str) and re.fullmatch(r'[0-9a-f-]{36}',boot),
+                'Invalid saved reboot identity; inspect the update record.')
+        require(device.identity(state)==boot,
+                'Camera boot changed after the update reboot was confirmed. Inspect startup; no update or reboot was repeated.')
+    else:
+        checkpoint('waiting-reboot')
+        boot=device.wait_reboot(state,attempt['boot_before'],seconds=240)
+        attempt['observed_boot']=boot
+        # Persist before health/readbacks so a lost network cannot accept a
+        # subsequent fallback boot as the originally observed successful boot.
+        save(state/'root-update-attempt.json',attempt)
+    checkpoint('checking-startup')
+    print('Camera rebooted. Checking streaming startup…',flush=True)
+    # Full partition readback competes with the boot-time frame-rate sample.
+    # Let normal startup finish first; still require readback plus final health
+    # before recording success. This is not a substitute for image verification.
+    device.health(state,'confirmed',expected_boot=boot)
+    checkpoint('reading-firmware')
+    result=device.verify(state,backups=False)
+    require(result['boot_id']==boot,'Camera boot changed during firmware readback; inspect the saved update.')
+    checkpoint('checking-final-health')
+    device.health(state,'confirmed',expected_boot=boot)
+    if attempt.get('updater_disabled_before'):
+        checkpoint('checking-updater-block')
+        require(executor_policy(target),'Persistent updater block was lost after the update.')
+    attempt['phase']='verified';attempt['verification_stage']='complete';attempt['boot_after']=result['boot_id'];save(state/'root-update-attempt.json',attempt)
+    print('Update verified. Existing SSH identity and streaming settings retained. No SYNC or cloud login used.',flush=True)
+
+def refresh_onvif(target,camera):
+    # A firmware update leaves the optional package in /data as it was.
+    try:
+        from onvif_persistent import refresh
+        if refresh(target,remote,control.rtsp).get('package_current') is not False:return
+        print('Replacing the optional ONVIF package with the current one…',flush=True)
+        refresh(target,remote,control.rtsp,apply=True)
+        print('ONVIF package replaced.',flush=True)
+    except Exception as e:
+        print('The optional ONVIF package was not refreshed: '+(str(e) if isinstance(e,Stop) else type(e).__name__)+
+              '\nCheck it with: ./eufyctl onvif '+camera,flush=True)
+
+def select_state(root,target,args):
+    """Resolve one durable resume pointer per camera; never bypass an attempt."""
+    indexes=control.directory(root/'updates')
+    index=indexes/(control.alias(args.camera)+'.json')
+    previous=None
+    if index.exists():
+        saved=load(index)
+        require(saved.get('schema')==1 and saved.get('identity_sha256')==target['identity_sha256'],
+                'Saved update belongs to a different camera. Inspect the update record before continuing.')
+        try:previous=private_dir(Path(saved['state']))
+        except FileNotFoundError:raise Stop('Saved update directory is missing. Restore it before starting another update.') from None
+        old=load(previous/'root-update.json')
+        require(old.get('identity_sha256')==target['identity_sha256'],'Saved update identity changed.')
+    explicit=getattr(args,'state',None)
+    if explicit:
+        state=private_dir(explicit)
+        if previous and previous!=state and (previous/'root-update-attempt.json').exists():
+            require(load(previous/'root-update-attempt.json').get('phase')=='verified',
+                    'Another update attempt is unresolved. Run update '+args.camera+' without --state to verify it first.')
+    elif previous:
+        state=previous
+        attempt=load(state/'root-update-attempt.json') if (state/'root-update-attempt.json').exists() else None
+        if attempt and attempt.get('phase')=='verified':
+            from build_sources import current
+            if not current(load(state/'build.json')):
+                state=create(target,args.camera,getattr(args,'installation_state',None))
+    else:
+        state=create(target,args.camera,getattr(args,'installation_state',None))
+    record=load(state/'root-update.json')
+    require(record.get('identity_sha256')==target['identity_sha256'],'Update session belongs to another camera.')
+    require(sha(Path(target['key']))==sha(state/'ssh_key'),'Update session SSH key differs from the enrolled camera key.')
+    save(index,{'schema':1,'identity_sha256':target['identity_sha256'],'state':str(state)})
+    return state
+
+def run(args):
+    root=control.directory(args.config_dir)
+    with lock(root):
+        target=control.target_load(root,args.camera)
+        state=select_state(root,target,args)
+        print('Private update session: '+str(state),flush=True)
+        import shlex
+        resume=['./eufyctl','--config-dir',str(root),'update',args.camera]
+        if root==Path.home()/'.config/eufyctl':resume=['./eufyctl','update',args.camera]
+        print('Resume: '+shlex.join(resume),flush=True)
+        with lock(state):
+            record=load(state/'root-update.json')
+            require(record['identity_sha256']==target['identity_sha256'],'Update session belongs to another camera.')
+            require(sha(Path(target['key']))==sha(state/'ssh_key'),'Update session SSH key differs from the enrolled camera key.')
+            if (state/'root-update-attempt.json').exists():
+                if load(state/'root-update-attempt.json')['phase']=='verified':
+                    print('This update is already verified; no flash repeated.')
+                else:verify(target,state)
+                if not args.prepare_only:
+                    update_cleanup.after_update(target,root,args.camera)
+                    refresh_onvif(target,args.camera)
+                return
+            previous_pause=(state/'recording-pause.json').exists()
+            if previous_pause:report_recording_pause(state,root,args.camera)
+            from build import build,prepare
+            from build_sources import current,experimental,valid_features,private_features
+            saved=load(state/'build.json') if (state/'build.json').exists() else None
+            requested=record.get('requested_build_features',[])
+            require(valid_features(requested),'Unrecognized requested candidate features; no build or update dispatched.')
+            built=private_features(saved.get('sources',{}).get('features',[])) if saved else []
+            if private_features(requested):
+                require(saved is not None and built==private_features(requested) and current(saved),
+                        'The requested private candidate is not ready. Finish its private build; a normal image will not be substituted.')
+            if saved is None or not current(saved):
+                require(not built,
+                        'The private candidate sources changed. Rebuild that candidate explicitly; a normal image will not be substituted.')
+                prepare(state);build(state)
+            b=checked_build(target,state)
+            s=firmware_target(state);print('Built for '+s['station_sn'][:6]+' …'+s['station_sn'][-4:]+'.\nImage SHA-256: '+b['sha256'],flush=True)
+            if args.prepare_only:
+                print('Build ready. No files staged and no recording paused by this preparation.',flush=True)
+                return
+            try:
+                from prompts import confirm_camera
+                print('Keep power and the SD card connected until the update finishes.',flush=True)
+                require(confirm_camera('Update',s,args.camera),'Update cancelled before dispatch.')
+                if record.get('phase')=='prepared' and record.get('image_sha256')==b['sha256'] and preflight(target,state)==record.get('boot'):
+                    print('Reusing staged payloads; final direct-read checks will run before dispatch.',flush=True)
+                else:record=stage(target,state,record)
+                dispatch(target,state,record);verify(target,state)
+                update_cleanup.after_update(target,root,args.camera)
+                refresh_onvif(target,args.camera)
+            except BaseException:
+                if not previous_pause:report_recording_pause(state,root,args.camera)
+                raise

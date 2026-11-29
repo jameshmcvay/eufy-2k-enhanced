@@ -1,0 +1,11 @@
+{
+  "origin": "https://github.com/mstorsjo/fdk-aac/tree/v0.1.6",
+  "purpose": "API declarations for native library with SONAME libfdk-aac.so.1",
+  "files": {
+    "FDK_audio.h": "86338101cd8d8de6bc8dea1f7520923668544f95e1f799324f540ceef749d240",
+    "aacdecoder_lib.h": "9013bf54bf220c0b88e48ea2e336730fff836ed7b2e535c624d7c00af9f83e3b",
+    "aacenc_lib.h": "8cac754e31d9bcb296c7bde0d6fee701cd0adeefb6f2552581c212a507e6aa12",
+    "genericStds.h": "076d5385252e5e81d43595353ed2f55fb909a9349b52038d09d0ae2db41834a6",
+    "machine_type.h": "1a6b6d327905a2552c5f03d772adce866b980df76d044ff746f8f84065c552ac"
+  }
+}
