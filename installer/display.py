@@ -63,6 +63,19 @@ def render(command,result):
         elif not result.get('saved_matches_runtime'):lines.append('Saved and running settings differ; a normal reboot applies the saved setting.')
         if result.get('unfinished_transaction'):lines.append('An unfinished settings change needs recovery: ./eufyctl osd '+result['camera']+' recover --apply')
         return '\n'.join(lines+['Pairing or removing HomeKit, and a factory reset, overwrite this setting.'])
+    if command=='resolution':
+        lines=[result['camera']+' — RTSP and SD resolution']
+        if not result.get('supported'):lines.append('This firmware has no resolution setting; update the camera to use it.')
+        saved=result['saved']
+        lines.append('Saved: '+('1080p' if saved=='1080p' else 'Unreadable; start-up is refused until it is set again' if saved=='invalid'
+                                else '2K (2304×1296) at %d kbps'%int(saved[3:])))
+        now=result.get('running')
+        lines.append('Running: '+('%d×%d at %d kbps'%(now['width'],now['height'],now['kbps']) if now else 'unknown'))
+        if saved.startswith('2k') and result.get('homekit_quality')!='balanced':
+            lines.append('2K needs HomeKit at 1080p, so start-up runs 1080p: ./eufyctl quality '+result['camera']+' balanced --apply')
+        elif not result.get('saved_matches_runtime'):lines.append('Saved and running settings differ; a normal reboot applies the saved setting.')
+        lines.append('HomeKit has its own setting: ./eufyctl quality '+result['camera']+'. 2K here needs HomeKit at 1080p.')
+        return '\n'.join(lines)
     if command=='talk':
         names={'on':'On','off':'Off','invalid':'Unreadable; start-up is refused until Talk is set on or off again'}
         lines=[result['camera']+' — HomeKit Talk']
@@ -129,6 +142,7 @@ def render(command,result):
         return '\n'.join(lines)
     if command=='quality':
         def encoder(values):
+            if values is None:return 'unreadable'
             width,height,fps,kbps=values
             return f'{width}×{height}, '+(f'nominal {fps} fps' if fps is not None else 'frame rate pending validation')+f', {kbps} kbps'
         lines=[result['camera']+' — video quality',
@@ -215,8 +229,14 @@ def render(command,result):
                          '; saved: '+names.get(codec.get('configured'),'unknown'))
         quality=result.get('quality',{})
         if quality:
-            lines.append('HomeKit profile: '+quality.get('running','unknown')+
-                         '; saved: '+quality.get('configured','unknown'))
+            sizes={'balanced':'balanced, 1080p','detail':'detail, 2304×1296'}
+            lines.append('HomeKit profile: '+sizes.get(quality.get('running'),quality.get('running','unknown'))+
+                         '; saved: '+sizes.get(quality.get('configured'),quality.get('configured','unknown')))
+        video=result.get('resolution') or {}
+        if video:
+            now=video.get('running');saved=video.get('saved','unknown')
+            lines.append('RTSP / SD resolution: '+('%d×%d at %d kbps'%(now['width'],now['height'],now['kbps']) if now else 'unknown')+
+                         '; saved: '+('1080p' if saved=='1080p' else '2304×1296 at %s kbps'%saved[3:] if saved.startswith('2k-') else saved))
         if 'running_frame_rate' in quality:
             rate_note=''
             if quality.get('temporary_frame_rate'):
@@ -293,7 +313,11 @@ def render(command,result):
         return '\n'.join(lines+['Nothing was saved and Home playback was not checked. Full detail: --json'])
     if command=='quality-change':
         w,h=result['homekit_encoder'][:2];name=f"HomeKit quality '{result['action']}' ({w}×{h})"
-        if result.get('camera_changes'):return f"Saved {name}. Apply with: ./eufyctl reboot {result['camera']} --apply"
+        if result.get('camera_changes'):
+            text=f"Saved {name}. Apply with: ./eufyctl reboot {result['camera']} --apply"
+            if result['action']=='balanced' and result.get('rtsp_resolution')=='1080p':
+                text+=f"\nRTSP and SD can run 2K with this: ./eufyctl resolution {result['camera']} 2k --apply"
+            return text
         return f"Select {name} for the next reboot. Add --apply to save."
     if command=='motion-change':
         cam=result['camera']
@@ -319,6 +343,16 @@ def render(command,result):
         if result.get('already_saved'):return f'The timestamp overlay is already saved as {state}.'
         if result.get('camera_changes'):return f'Timestamp overlay saved as {state} and read back. It takes effect after: ./eufyctl reboot {cam} --apply'
         return f'Turn the timestamp overlay {state} from the next reboot. Add --apply to save.'
+    if command=='resolution-change':
+        cam=result['camera'];label='1080p' if result['resolution']=='1080p' else '2K (2304×1296) at %d kbps'%result['kbps']
+        if result.get('already_saved'):return f'RTSP and SD are already saved at {label}.'
+        if result.get('camera_changes'):
+            text=(f'RTSP and SD saved at {label} and read back. It takes effect after: ./eufyctl reboot {cam} --apply\n'
+                  f'With ONVIF on, run ./eufyctl onvif {cam} refresh --apply once so it advertises the new size.')
+            if result['resolution']=='1080p' and result.get('homekit_quality')=='balanced':
+                text+=f'\nHomeKit can run 2K with this: ./eufyctl quality {cam} detail --apply'
+            return text
+        return f'Run RTSP and SD recording at {label} from the next reboot. Add --apply to save.'
     if command=='talk-change':
         cam=result['camera'];state=result['talk']
         if result.get('already_saved'):return f'HomeKit Talk is already saved as {state}.'

@@ -27,6 +27,7 @@ extern int homekit_negotiation_init(void);
 extern int nas_audio_clock_init(void);
 #include "audio_startup_trace.h"
 #include "homekit_talk.h"
+#include "rtsp_resolution.h"
 extern const struct talk_ops talk_camera_ops;
 #define WORD(a) (*(volatile uint32_t *)(uintptr_t)(a))
 #define FN(a,t) ((t)(uintptr_t)(a))
@@ -436,6 +437,14 @@ __attribute__((constructor)) void audio_dispatch48_init(void){
      talk_install(&talk_camera_ops,talk_mode,(uint32_t)(uintptr_t)talk_push_packet,
                   (uint32_t)(uintptr_t)talk_decode)!=TALK_INSTALLED)_exit(91);
   talk_report(&talk_stats);
+ }
+ const char *resolution=getenv("EUFY_RTSP_RESOLUTION");
+ if(resolution){
+  /* "2k-" and four digits of kbps; anything else is refused. */
+  uint32_t kbps=0;int digits=resolution[0]=='2'&&resolution[1]=='k'&&resolution[2]=='-';
+  for(unsigned i=3;digits&&i<7;i++){digits=resolution[i]>='0'&&resolution[i]<='9';kbps=kbps*10+(uint32_t)(resolution[i]-'0');}
+  digits=digits&&!resolution[7];
+  if(!measure_clock||!digits||resolution_install(&talk_camera_ops,kbps)!=TALK_INSTALLED)_exit(91);
  }
 #ifdef AUDIO_RESIDENCY_TRIAL
  if(!measure_clock||!audio_vendor_api()||audio_residency_start())_exit(91);

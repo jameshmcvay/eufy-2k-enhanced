@@ -270,7 +270,7 @@ main)
  if test ! -e "$runtime/capture-pre-main-exit" && test ! -L "$runtime/capture-pre-main-exit" &&
     test ! -e "$runtime/capture-launch-failure" && test ! -L "$runtime/capture-launch-failure" &&
     test ! -e "$runtime/capture-main-started" && test ! -L "$runtime/capture-main-started"; then fresh_pre_main_exit=1; fi
- unset EUFY_AUDIO_CAPTURE_CLOCK EUFY_AUDIO_CAPTURE_CURSOR EUFY_HEVC_GOP EUFY_MP4_TIMED EUFY_JPEG_SOURCE2 EUFY_PLAIN_SD EUFY_VIDEO_CODEC EUFY_MP4_RETENTION EUFY_MP4_LAYOUT EUFY_ENCODER_BUFFERS EUFY_MOTION_CACHE EUFY_NS48 EUFY_VIDEO_EARLY_RELEASE EUFY_HOMEKIT_TALK
+ unset EUFY_AUDIO_CAPTURE_CLOCK EUFY_AUDIO_CAPTURE_CURSOR EUFY_HEVC_GOP EUFY_MP4_TIMED EUFY_JPEG_SOURCE2 EUFY_PLAIN_SD EUFY_VIDEO_CODEC EUFY_MP4_RETENTION EUFY_MP4_LAYOUT EUFY_ENCODER_BUFFERS EUFY_MOTION_CACHE EUFY_NS48 EUFY_VIDEO_EARLY_RELEASE EUFY_HOMEKIT_TALK EUFY_RTSP_RESOLUTION
  timed_selection
  capture_cursor_selection
  if test "$cursor" = 1; then EUFY_AUDIO_CAPTURE_CURSOR=observe-v1; export EUFY_AUDIO_CAPTURE_CURSOR; fi
@@ -357,6 +357,23 @@ main)
    printf '%s\n' "$speaker" > "$state/.homekit-published.new" &&
    mv "$state/.homekit-published.new" "$state/homekit-talk-published") || exit 1
   sync
+ fi
+ # RTSP and SD resolution saved by eufyctl resolution; 1080p without it.
+ if test -e "$state/rtsp-resolution" || test -L "$state/rtsp-resolution"; then
+  test -f "$state/rtsp-resolution" && test ! -L "$state/rtsp-resolution" || exit 1
+  test "$(wc -c < "$state/rtsp-resolution")" -le 8 || exit 1
+  EUFY_RTSP_RESOLUTION=$(cat "$state/rtsp-resolution")
+  case "$EUFY_RTSP_RESOLUTION" in 2k-1[0-9]00|2k-2000) ;; *) exit 1;; esac
+  # 2K takes video memory that HomeKit spares only at 1080p.
+  if test "$(cat "$runtime/quality" 2>/dev/null || :)" = balanced; then
+   export EUFY_RTSP_RESOLUTION
+   # What this boot serves, for ONVIF.
+   printf '%s\n' "$EUFY_RTSP_RESOLUTION" > "$runtime/rtsp-resolution"
+  else
+   unset EUFY_RTSP_RESOLUTION; rm -f "$runtime/rtsp-resolution"
+  fi
+ else
+  rm -f "$runtime/rtsp-resolution"
  fi
  receipt main-starting
  code=0

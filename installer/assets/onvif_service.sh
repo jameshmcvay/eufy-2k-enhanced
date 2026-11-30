@@ -81,8 +81,17 @@ while [ -f "$state/enabled" ] && [ ! -L "$state/enabled" ]; do
             frame_rate=20
         else eligible=no; fi
     fi
+    resolution=1080p
+    if [ -e /tmp/eufy-streaming/rtsp-resolution ] || [ -L /tmp/eufy-streaming/rtsp-resolution ]; then
+        resolution=unknown
+        if [ -f /tmp/eufy-streaming/rtsp-resolution ] && [ ! -L /tmp/eufy-streaming/rtsp-resolution ] &&
+           [ "$(wc -c < /tmp/eufy-streaming/rtsp-resolution)" -le 8 ]; then
+            resolution=$(cat /tmp/eufy-streaming/rtsp-resolution)
+        fi
+        case "$resolution" in 2k-1[0-9]00|2k-2000) ;; *) eligible=no;; esac
+    fi
     # Parser rejects ambiguous/auth-disabled settings and never evaluates text.
-    if ! awk -v codec="$codec" -v audio_profile="$audio_profile" -v frame_rate="$frame_rate" -f "$state/config.awk" "$native" "$state/template.conf" > "$runtime/config.new"; then eligible=no; fi
+    if ! awk -v codec="$codec" -v audio_profile="$audio_profile" -v frame_rate="$frame_rate" -v resolution="$resolution" -f "$state/config.awk" "$native" "$state/template.conf" > "$runtime/config.new"; then eligible=no; fi
     config_hash=$(md5sum "$runtime/config.new" | awk '{print $1}')
     credential_hash=$(awk '/^(user|password)=/' "$runtime/config.new" | md5sum | awk '{print $1}')
     if [ "$eligible" = yes ]; then

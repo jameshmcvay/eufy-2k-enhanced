@@ -169,7 +169,9 @@ int rw_step(struct recorder_worker *w){
   /* Between events, pass over both tracks in time order so neither front
    * goes stale; once motion is in view, wait for a key frame as usual. */
   const struct fq_packet *q=&w->packet[w->active?i:natural];
-  if(!w->ending&&!w->event_flush&&!w->track_finished[0]&&ahead(w->newest_ms,q->timestamp)<RW_EVENT_AHEAD_MS)return 0;
+  /* The hold gives way under queue pressure: newest_ms stops while pushes are refused. */
+  if(!w->ending&&!w->event_flush&&!w->track_finished[0]&&ahead(w->newest_ms,q->timestamp)<RW_EVENT_AHEAD_MS&&
+     !fq_pressed(w->queue[0])&&!fq_pressed(w->queue[1]))return 0;
   if(!w->active&&!wanted(w,q->timestamp)){
    w->ready[natural]=0;if(natural)forget_audio(w);
    w->skipped++;return 1;

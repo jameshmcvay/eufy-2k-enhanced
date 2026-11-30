@@ -10,6 +10,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <errno.h>
 #ifndef PROFILE_HEADER
 #define PROFILE_HEADER "streaming_profile.h"
 #endif
@@ -68,9 +69,25 @@ static int not_ready(const char *reason) {
     fprintf(stderr,"{\"event\":\"streaming-not-ready\",\"reason\":\"%s\"}\n",reason);
     return -1;
 }
+/* Channel 0 as the boot gate serves it: 1080p without the file, else 2K at its bitrate. */
+#ifndef RTSP_RESOLUTION_PATH
+#define RTSP_RESOLUTION_PATH "/tmp/eufy-streaming/rtsp-resolution"
+#endif
+static unsigned rtsp_width=1920,rtsp_height=1080,rtsp_rate=1000;
+static int served_resolution(void) {
+    int f=open(RTSP_RESOLUTION_PATH,O_RDONLY|O_NOFOLLOW);
+    if(f<0)return errno==ENOENT?0:not_ready("rtsp-resolution");
+    char b[9];ssize_t n=read(f,b,sizeof(b));close(f);
+    if(n!=8||memcmp(b,"2k-",3)||b[7]!='\n')return not_ready("rtsp-resolution");
+    unsigned kbps=0;
+    for(int i=3;i<7;i++){if(b[i]<'0'||b[i]>'9')return not_ready("rtsp-resolution");kbps=kbps*10+(unsigned)(b[i]-'0');}
+    if(kbps<1000||kbps>2000||kbps%100)return not_ready("rtsp-resolution");
+    rtsp_width=2304;rtsp_height=1296;rtsp_rate=kbps;return 0;
+}
 struct state {uint32_t hal,queue,sensor_n,sensor_d,fs_n,fs_d,w[2],h[2],rate[2],fps[2],quality[2],cached_rate[2],audio_format,nas_active;};
 static int read_state(struct state *s) {
     uint32_t v,dev,sen,fs,table;
+    if(served_resolution())return -1;
 #ifdef JPEG_NATIVE_HEADER
     if(!jpeg_native_matches(fd))return not_ready("snapshot-profile");
     /* JPEG's cached output geometry must agree with the boot-selected code.
@@ -112,7 +129,7 @@ static int read_state(struct state *s) {
 }
 static int sensor_ready(const struct state *s) {return s->sensor_n==PROFILE_FPS&&s->sensor_d==1&&s->fs_n==PROFILE_FPS&&s->fs_d==1;}
 static int channel_ready(const struct state *s,int ch) {
-    return s->w[ch]==(ch?PROFILE_WIDTH:1920u)&&s->h[ch]==(ch?PROFILE_HEIGHT:1080u)&&s->rate[ch]==(ch?PROFILE_RATE:1000u)&&
+    return s->w[ch]==(ch?PROFILE_WIDTH:rtsp_width)&&s->h[ch]==(ch?PROFILE_HEIGHT:rtsp_height)&&s->rate[ch]==(ch?PROFILE_RATE:rtsp_rate)&&
            s->fps[ch]==PROFILE_FPS&&s->quality[ch]==9&&s->cached_rate[ch]==(ch?PROFILE_RATE:1000u);
 }
 static int enqueue(uint32_t queue,unsigned type,unsigned ch) {

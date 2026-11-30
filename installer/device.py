@@ -313,7 +313,8 @@ def health(state,expected_status,*,expected_boot=None):
     audio=audio_health(state)
     expected_audio_format=1 if audio.get('capture_rate')==48000 else 0
     expected_home=list(PROFILES[quality]);expected_home[2]=fps
-    expected_encoder={'video_ready':True,'channel0':[1920,1080,fps,1000],
+    width,height,kbps=running_rtsp_size(state)
+    expected_encoder={'video_ready':True,'channel0':[width,height,fps,kbps],
                       'channel1':expected_home,'nas_active':1,'audio_format':expected_audio_format}
     observed_encoder={key:enc.get(key) for key in expected_encoder}
     require(enc.get('video_ready') is True and enc.get('channel0')==expected_encoder['channel0'] and enc.get('channel1')==expected_home
@@ -323,6 +324,11 @@ def health(state,expected_status,*,expected_boot=None):
             'Expected: '+json.dumps(expected_encoder,sort_keys=True)+'.')
     require(identity(state)==boot,'Camera rebooted during health checks.')
     return {'boot_id':boot,'status':status,'quality':quality,'frame_rate':fps,'jpeg_source2':jpeg_source2,'profile':profile,'encoder':enc,'audio':audio,'time':time.time()}
+
+def running_rtsp_size(state):
+    """RTSP/SD width, height and kbps the gate applied at this boot; 1080p on images without the setting."""
+    from resolution import size
+    return size(ssh(state,'if test -e /tmp/eufy-streaming/rtsp-resolution || test -L /tmp/eufy-streaming/rtsp-resolution; then test -f /tmp/eufy-streaming/rtsp-resolution && test ! -L /tmp/eufy-streaming/rtsp-resolution && cat /tmp/eufy-streaming/rtsp-resolution; else echo 1080p; fi').decode().strip())
 
 def running_frame_rate(state,build):
     rate=ssh(state,'if test -e /tmp/eufy-streaming/frame-rate || test -L /tmp/eufy-streaming/frame-rate; then test -f /tmp/eufy-streaming/frame-rate && test ! -L /tmp/eufy-streaming/frame-rate && test "$(wc -c < /tmp/eufy-streaming/frame-rate)" -le 3 && cat /tmp/eufy-streaming/frame-rate; else echo 25; fi').decode().strip()

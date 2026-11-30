@@ -30,16 +30,18 @@ On the camera:
   even 20 fps. HomeKit keeps H.264.
 - **48 kHz audio**, captured once and shared by RTSP, the MP4 clips and
   HomeKit recordings.
-- **A sharper HomeKit picture if you want it:** 2304×1296 in place of 1080p,
-  at about the same 2 Mbps.
+- **2K where you want it.** RTSP and the SD card can run at 2304×1296, the
+  sensor's full size, at up to 2 Mbps. Or HomeKit can, at about the same
+  rate. The camera's video memory holds one 2K stream, so the other side
+  runs 1080p.
 - **ONVIF discovery and motion events** for network recorders, driven by the
   camera's own motion detector.
 
 From your Mac:
 
 - **One command for everything.** `eufyctl` installs the firmware and sets
-  the RTSP login, motion detection, picture quality, codec, timestamp
-  overlay, Talk and Eufy's updater, over key-only SSH.
+  the RTSP login, motion detection, resolution, picture quality, codec,
+  timestamp overlay, Talk and Eufy's updater, over key-only SSH.
 - **Updates over Wi-Fi** once installed, with no SYNC button and no Eufy
   login.
 - **A start-up that looks after itself.** Every boot is health-checked, a
@@ -93,7 +95,8 @@ Add `--validate` for longer decoding checks and guided checks in Home.
 ./eufyctl recording camera plain --clips events --apply   # plain MP4, motion only
 ./eufyctl talk camera on --apply                          # Talk in the Home app
 ./eufyctl osd camera off --apply                          # timestamp overlay
-./eufyctl quality camera detail --apply                   # 1296p in HomeKit
+./eufyctl resolution camera 2k --apply                    # 2K for RTSP and SD
+./eufyctl quality camera detail --apply                   # or 2K in HomeKit
 ./eufyctl codec camera
 ./eufyctl motion camera
 ./eufyctl onvif camera
@@ -104,7 +107,9 @@ Add `--validate` for longer decoding checks and guided checks in Home.
 Replace `camera` with the name you gave yours. Most commands show what they
 would change until you add `--apply`, and most settings take effect at the
 next reboot. Each prints a short summary; `--json` gives the full detail.
-After changing HomeKit quality, check live video and a new Home recording.
+After changing resolution or HomeKit quality, check live video and a new Home
+recording. 2K for RTSP and SD needs HomeKit at 1080p (`quality camera
+balanced`), and `eufyctl` refuses the pair that does not fit.
 
 The `steady20` profile holds the tested 20 fps timing, buffer and audio
 settings together:

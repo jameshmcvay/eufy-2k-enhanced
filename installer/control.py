@@ -104,6 +104,7 @@ printf 'network_configured='; cat /data/eufy-control/network-mode 2>/dev/null ||
 printf 'network_runtime='; if test -d /tmp/eufy-local-only; then echo trial_or_active; else echo inactive; fi
 printf 'boot_status='; cat /tmp/eufy-streaming/status 2>/dev/null || echo unknown
 printf 'boot_id='; cat /proc/sys/kernel/random/boot_id
+printf 'rtsp_resolution='; cat /tmp/eufy-streaming/rtsp-resolution 2>/dev/null || echo 1080p
 push=$(pidof pushMuxer || :)
 printf 'rtsp_pid=%s\n' "$push"
 printf 'rtsp_start_ticks='
@@ -338,13 +339,14 @@ def dispatch(a):
             return {'package':str(prepare()),'camera_contacted':False,'experimental':True}
         t=target_load(root,a.camera)
         if a.command=='status':
-            import video_codec,quality,recording_status
+            import video_codec,quality,recording_status,resolution
             from onvif import configure as onvif
             try:optional=onvif(t,'status',ssh,rtsp)
             except Stop:optional={'persistent':True,'service':'unknown'}
             return {'camera':a.camera,'description':camera_label(t),'model':t['model'],
                     **settings(t),'rtsp':rtsp(t),'onvif':optional,'codec':video_codec.status(t,ssh),
-                    'quality':quality.status(t,ssh),'recording':recording_status.status(t,ssh)}
+                    'quality':quality.status(t,ssh),'recording':recording_status.status(t,ssh),
+                    'resolution':resolution.status(t,ssh)}
         if a.command=='profile':
             from tuning import configure
             return configure(t,a.action,ssh,apply=a.apply)
@@ -385,6 +387,9 @@ def dispatch(a):
         if a.command=='osd':
             from osd import configure
             return configure(t,a.action,ssh,apply=a.apply,logo=a.logo)
+        if a.command=='resolution':
+            from resolution import configure
+            return configure(t,a.action,ssh,apply=a.apply,kbps=a.bitrate,camera=a.camera)
         if a.command=='talk':
             from talk import configure
             return configure(t,a.action,ssh,apply=a.apply)
@@ -396,7 +401,7 @@ def dispatch(a):
             return configure(t,a.action,ssh,a.apply)
         if a.command=='quality':
             from quality import configure
-            return configure(t,a.action,ssh,a.apply)
+            return configure(t,a.action,ssh,a.apply,camera=a.camera)
         if a.command=='timing':
             from timing import configure
             return configure(t,a.action,ssh,a.apply)

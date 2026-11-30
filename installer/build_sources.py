@@ -34,7 +34,7 @@ RECORDING_INPUTS = (
         'audio_capture_cursor_module.c','audio_capture_cursor_bridges.S','build_audio_capture_cursor.py','audio_capture_frame.h',
         'build_video_early_release.py','video_early_release.c','video_early_release.S',
         'video_early_release_gate.h','video_early_release_startup.c',
-        'audio_dispatch48.c','homekit_talk.c','homekit_talk.h','homekit_talk_platform.c','nas_audio_clock.c','nas_audio_clock.h','nas_audio_clock_bridge.S','homekit_negotiation_trace.c','homekit_trace_entry.S','plain_sd_gate.h','encoder_buffer_gate.h','audio_frame_clock.h','recording_native.h','audio_startup_trace.h','audio_vendor_bind.h','audio_dispatch_patch.h','detector_audio_gate.h','rtsp_lc48_passthrough.c',
+        'audio_dispatch48.c','homekit_talk.c','homekit_talk.h','homekit_talk_platform.c','rtsp_resolution.c','rtsp_resolution.h','nas_audio_clock.c','nas_audio_clock.h','nas_audio_clock_bridge.S','homekit_negotiation_trace.c','homekit_trace_entry.S','plain_sd_gate.h','encoder_buffer_gate.h','audio_frame_clock.h','recording_native.h','audio_startup_trace.h','audio_vendor_bind.h','audio_dispatch_patch.h','detector_audio_gate.h','rtsp_lc48_passthrough.c',
         'audio_stream_gate.sh','rtsp_sequence_wrap.h',
         'audio_ns48_timing.h','audio_ns48_tags.h',
         'hevc_recording_probe.c','hevc_capture_bridge.S','hevc_nas_bridge.S','rtsp_hevc_probe.c','rtsp_hevc_native_put.S')),

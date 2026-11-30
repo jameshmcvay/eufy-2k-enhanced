@@ -81,6 +81,11 @@ def main():
     osd.add_argument('camera');osd.add_argument('action',nargs='?',default='status',choices=['status','on','off','recover'])
     osd.add_argument('--logo',action='store_true',help='With on: show the Eufy logo as well as the timestamp')
     osd.add_argument('--apply',action='store_true',help='Save the overlay setting for the next normal reboot')
+    res=sub.add_parser('resolution',help='Inspect or save the RTSP and SD resolution: 1080p or 2K (2304×1296)',
+                       epilog='2K here needs HomeKit at 1080p (quality CAMERA balanced): the camera has video memory for one 2K stream.')
+    res.add_argument('camera');res.add_argument('action',nargs='?',default='status',choices=['status','1080p','2k'])
+    res.add_argument('--bitrate',type=int,help='With 2k: kbps, 1000 to 2000 in hundreds (default 2000)')
+    res.add_argument('--apply',action='store_true',help='Save the resolution for the next normal reboot')
     talk=sub.add_parser('talk',help='Inspect or save the HomeKit Talk setting')
     talk.add_argument('camera');talk.add_argument('action',nargs='?',default='status',choices=['status','on','off'])
     talk.add_argument('--apply',action='store_true',help='Save the Talk setting for the next normal reboot')
@@ -99,9 +104,11 @@ def main():
     profile=sub.add_parser('profile',help='Inspect or save the persistent streaming configuration')
     profile.add_argument('camera');profile.add_argument('action',nargs='?',default='status',choices=['status','steady20','off','retry'],help='steady20: retain tested tuning; off: disable tuning; retry: explicitly retry a failed boot')
     profile.add_argument('--apply',action='store_true',help='Save for the next normal reboot; leave live streams running')
-    quality=sub.add_parser('quality',help='Select a bundled HomeKit video profile for the next normal boot')
-    quality.add_argument('camera');quality.add_argument('action',nargs='?',default='status',choices=['status','balanced','detail'])
-    quality.add_argument('--apply',action='store_true')
+    quality=sub.add_parser('quality',help='Select HomeKit video for the next normal boot: balanced (1080p) or detail (2K, 2304×1296)',
+                           epilog='detail needs RTSP and SD at 1080p (resolution CAMERA 1080p): the camera has video memory for one 2K stream.')
+    quality.add_argument('camera');quality.add_argument('action',nargs='?',default='status',choices=['status','balanced','detail'],
+                         help='balanced: HomeKit at 1080p; detail: HomeKit at 2304×1296')
+    quality.add_argument('--apply',action='store_true',help='Save the profile for the next normal reboot')
     codec=sub.add_parser('codec',help='Select H.264 or H.265 for RTSP and plain MP4 on the next boot')
     codec.add_argument('camera');codec.add_argument('action',nargs='?',default='status',choices=['status','h264','h265'])
     codec.add_argument('--apply',action='store_true')
@@ -127,7 +134,7 @@ def main():
         q.add_argument('camera');q.add_argument('action',choices=choices,nargs='?',default='status')
         q.add_argument('--apply',action='store_true',help='Execute the displayed configuration change')
         if name=='network':q.add_argument('--seconds',type=int,help='Automatic rollback: live trial 60..600 seconds (default 180); boot trial 180..600 (default 600, including startup)')
-    readable_status=('rtsp','motion','osd','talk','quality','network','updater','cloud','recording','timing','clock','profile')
+    readable_status=('rtsp','motion','osd','talk','resolution','quality','network','updater','cloud','recording','timing','clock','profile')
     for name in readable_status:
         sub.choices[name].add_argument('--json',action='store_true',help='Print structured status output')
     a=p.parse_args()
@@ -183,7 +190,7 @@ def main():
     elif a.command=='check' and not a.json:
         from display import render
         print(render('check',dict(result,camera=a.camera)))
-    elif a.command in ('quality','motion','osd','talk','onvif') and a.action not in ('status','refresh') and not a.json and isinstance(result,dict):
+    elif a.command in ('quality','motion','osd','talk','resolution','onvif') and a.action not in ('status','refresh') and not a.json and isinstance(result,dict):
         from display import render
         print(render(a.command+'-change',dict(result,camera=a.camera,action=a.action,apply=a.apply)))
     elif a.command=='onvif' and a.action=='refresh' and not a.json:

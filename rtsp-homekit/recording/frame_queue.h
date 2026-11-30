@@ -58,4 +58,6 @@ int fq_pop_ordered(struct frame_queue *,void *,size_t,struct fq_packet *);
 /* Consumer only: discard the currently published snapshot, preserving any
  * pending loss gate. Acknowledge loss only through fq_pop. Returns packets. */
 uint32_t fq_discard(struct frame_queue *);
+/* Consumer only: nonzero while pushes are gated or either capacity is 3/4 used. */
+int fq_pressed(const struct frame_queue *);
 #endif

@@ -57,6 +57,15 @@ int fq_push_pair(struct frame_queue *q,const void *first,uint32_t first_size,
     if(!second||!second_size)return FQ_INVALID;
     return push(q,first,first_size,second,second_size,timestamp,duration,flags);
 }
+int fq_pressed(const struct frame_queue *q){
+    if(!q||!q->state)return 0;
+    if(LOAD(&q->state->lost))return 1;
+    uint32_t head=LOAD(&q->state->head),tail=LOAD(&q->state->tail);
+    if(head==tail)return 0;
+    if(head-tail>=q->packet_capacity-q->packet_capacity/4)return 1;
+    struct fq_packet last=q->packets[(head-1)&(q->packet_capacity-1)];
+    return last.offset+last.size-LOAD(&q->state->byte_tail)>=q->byte_capacity-q->byte_capacity/4;
+}
 uint32_t fq_discard(struct frame_queue *q){
     if(!q||!q->state)return 0;
     uint32_t head=LOAD(&q->state->head),tail=LOAD(&q->state->tail);

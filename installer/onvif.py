@@ -118,10 +118,21 @@ else echo 25; fi
     return int(value)
 
 
-def configuration(model,iface,user,password,codec='h264',audio_profile='lc16',frame_rate=25):
+def running_resolution(target,ssh):
+    value=ssh(target,'''if test -e /tmp/eufy-streaming/rtsp-resolution || test -L /tmp/eufy-streaming/rtsp-resolution; then
+ test -f /tmp/eufy-streaming/rtsp-resolution && test ! -L /tmp/eufy-streaming/rtsp-resolution && cat /tmp/eufy-streaming/rtsp-resolution
+else echo 1080p; fi''').strip()
+    from resolution import size
+    size(value)
+    return value
+
+
+def configuration(model,iface,user,password,codec='h264',audio_profile='lc16',frame_rate=25,resolution='1080p'):
     require(codec in ('h264','h265'),'Unsupported ONVIF video codec.')
     require(audio_profile in ('lc16','lc48'),'Unsupported ONVIF audio profile.')
     require(type(frame_rate) is int and frame_rate in (20,25),'Unsupported ONVIF frame rate.')
+    from resolution import size
+    width,height,bitrate=size(resolution)
     require(model in ('T8400P','T8410P'),'Unsupported ONVIF camera model.')
     require(re.fullmatch(r'[a-zA-Z0-9_.-]{1,15}',iface),'Invalid ONVIF interface.')
     require(re.fullmatch(r'[A-Za-z0-9_]{1,16}',user) and re.fullmatch(r'[A-Za-z0-9]{8,16}',password),
@@ -140,11 +151,11 @@ eufy_audio_profile={audio_profile}
 adv_fault_if_unknown=1
 adv_fault_if_set=1
 name=Profile_0
-width=1920
-height=1080
+width={width}
+height={height}
 url=rtsp://%s:554/live0
 type={codec.upper()}
-bitrate=1000
+bitrate={bitrate}
 framerate={frame_rate}
 audio_encoder=AAC
 audio_decoder=NONE
@@ -247,7 +258,8 @@ else echo 25; fi
     credentials=rtsp(target,True)
     require(credentials['enabled'] and credentials['authentication'],'Enable authenticated RTSP before the ONVIF trial.')
     iface=interface(ssh(target,'ip -4 addr show'),host)
-    config=configuration(target['model'],iface,credentials['username'],credentials['password'],running_codec(target,ssh),running_audio_profile(target,ssh),running_frame_rate(target,ssh))
+    config=configuration(target['model'],iface,credentials['username'],credentials['password'],running_codec(target,ssh),running_audio_profile(target,ssh),running_frame_rate(target,ssh),
+                         running_resolution(target,ssh))
     package,record=verified_package(package if package else prepare())
     buf=io.BytesIO()
     with tarfile.open(fileobj=buf,mode='w') as archive:

@@ -4,7 +4,11 @@
 # next-boot preference. Old callers without this argument retain H264 metadata.
 BEGIN {if(codec=="")codec="h264"; if(codec!="h264"&&codec!="h265")bad=1;
        if(audio_profile=="")audio_profile="lc16"; if(audio_profile!="lc16"&&audio_profile!="lc48")bad=1;
-       if(frame_rate=="")frame_rate="25"; if(frame_rate!~/^(20|25)$/)bad=1}
+       if(frame_rate=="")frame_rate="25"; if(frame_rate!~/^(20|25)$/)bad=1
+       if(resolution=="")resolution="1080p"
+       if(resolution=="1080p"){width=1920;height=1080;bitrate=1000}
+       else if(resolution~/^2k-(1[0-9]00|2000)$/){width=2304;height=1296;bitrate=substr(resolution,4)+0}
+       else bad=1}
 FNR==NR {
     sub(/\r$/, "")
     if ($0 ~ /^[ \t]*[;#]/ || $0 ~ /^[ \t]*$/) next
@@ -28,6 +32,9 @@ FNR==NR {
     if($0~/^adv_enable_media2=/){print "adv_enable_media2=1";next}
     if($0~/^eufy_audio_profile=/){print "eufy_audio_profile=" audio_profile;next}
     if($0~/^framerate=/){print "framerate=" frame_rate;next}
+    if($0~/^width=/){print "width=" width;next}
+    if($0~/^height=/){print "height=" height;next}
+    if($0~/^bitrate=/){print "bitrate=" bitrate;next}
     print
 }
 END {if(!checked)exit 1}

@@ -51,6 +51,7 @@ def install(package,zig,compiler,headers,codec,*,stock,work):
     (package/'recording-clips-version').write_text('1\n');(package/'recording-clips-version').chmod(0o644)
     (package/'audio-stream-version').write_text('3\n');(package/'audio-stream-version').chmod(0o644)
     (package/'talk-version').write_text('1\n');(package/'talk-version').chmod(0o644)
+    (package/'resolution-version').write_text('1\n');(package/'resolution-version').chmod(0o644)
 
 
 def build_recorder_and_codecs(package,zig,compiler,headers):
@@ -71,7 +72,7 @@ def build_recorder_and_codecs(package,zig,compiler,headers):
     rtsp_audio.write_text(audio_source.replace(declaration,'void rtsp_lc48_init'))
     for name,constructor,sources,exports in (
         ('audio-dispatch48.so','audio_dispatch48_init',
-         [DIAG/'audio_dispatch48.c',DIAG/'homekit_talk.c',DIAG/'homekit_talk_platform.c',DIAG/'nas_audio_clock.c',DIAG/'nas_audio_clock_bridge.S',DIAG.parent/'streaming/homekit_source_tap.c',DIAG/'hevc_recording_probe.c',DIAG/'hevc_capture_bridge.S',DIAG/'hevc_nas_bridge.S',DIAG.parent/'streaming/hevc_rtp.c',DIAG/'homekit_negotiation_trace.c',DIAG/'homekit_trace_entry.S',*[recording/x for x in ('audio_fanout.c','audio_downsample.c','aac_transport.c',
+         [DIAG/'audio_dispatch48.c',DIAG/'homekit_talk.c',DIAG/'homekit_talk_platform.c',DIAG/'rtsp_resolution.c',DIAG/'nas_audio_clock.c',DIAG/'nas_audio_clock_bridge.S',DIAG.parent/'streaming/homekit_source_tap.c',DIAG/'hevc_recording_probe.c',DIAG/'hevc_capture_bridge.S',DIAG/'hevc_nas_bridge.S',DIAG.parent/'streaming/hevc_rtp.c',DIAG/'homekit_negotiation_trace.c',DIAG/'homekit_trace_entry.S',*[recording/x for x in ('audio_fanout.c','audio_downsample.c','aac_transport.c',
           'recording_delayed.c','audio_hold.c','clock_lookahead.c','recording_ingress.c','recording_capture.c','recording_ipc.c','hevc_config.c','frame_queue.c','h264_dimensions.c','mp4_packets.c','plain_mp4.c')]],
          ['audio_dispatch48_init','audio_dispatch48','hkst_bind','hkst_stop','hkst_retire','hkst_active']),
         ('rtsp-hevc.so','rtsp_hevc_init',[DIAG/'rtsp_hevc_probe.c',DIAG/'rtsp_hevc_native_put.S',rtsp_audio,DIAG.parent/'streaming/hevc_rtp.c',DIAG.parent/'streaming/hevc_rtsp_config.c',recording/'hevc_config.c',recording/'aac_transport.c'],['rtsp_hevc_init']),
