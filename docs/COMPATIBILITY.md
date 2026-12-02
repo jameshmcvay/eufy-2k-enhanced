@@ -1,9 +1,11 @@
 # Compatibility and validation
 
 Tested on one T8400P (fixed) and one T8410P (Pan/Tilt). Images are built on
-Eufy's 2.3.2.6 firmware, and installation has only been done from stock
-2.3.2.4. No other model or version is supported.
-A matching CPU family is not sufficient evidence of compatibility.
+Eufy's 2.3.2.6 firmware. The installer accepts a camera on stock 2.3.2.4 or
+2.3.2.6. A first installation from stock 2.3.2.6 passed on the fixed camera on
+1 December 2026, after `eufyctl uninstall` had returned it to stock. No other
+model or version is supported. A matching CPU family is not sufficient
+evidence of compatibility.
 
 | Capability | Current evidence | Limit |
 | --- | --- | --- |

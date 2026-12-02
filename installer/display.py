@@ -416,9 +416,14 @@ def transfer_progress(event,fields):
         'update_request_refused':'An update request did not match the selected camera/version and was refused.',
         'key-expired':'The camera connection key has expired.',
     }
+    import os
+    guided=os.environ.get('EUFY_GUIDE')=='1'
+    if guided:messages.update({'command_dispatched':'· The camera is checking for an update…',
+                               'target_update_request':'✓ The camera asked this Mac for an update.',
+                               'metadata_sent':'· Sending the firmware to the camera…'})
     if event=='payload_sent':
         size=fields.get('bytes')
         if type(size) is int and 0<size<=32*1024*1024:
-            return f'Transferred {size/(1024*1024):.2f} MiB.'
+            return (f'· Sent {size/(1024*1024):.2f} MiB.' if guided else f'Transferred {size/(1024*1024):.2f} MiB.')
         return 'Firmware file transferred.'
     return messages.get(event)

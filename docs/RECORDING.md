@@ -47,7 +47,7 @@ inspect status before assuming recording has resumed.
 - Uses the RTSP/SD video encoder (1080p at a configured 25 fps and about 1 Mbps).
   Actual frame spacing can vary; steady 25 fps is not guaranteed.
 - Captures microphone audio at 48 kHz and shares 128 kbps AAC-LC between RTSP,
-  MP4 and the HomeKit recording path. The current Home live candidate supports negotiated
+  MP4 and the HomeKit recording path. Home live view supports negotiated
   16 or 24 kHz AAC-ELD at 64 kbps from the same capture, encoding each rate
   only while a live client needs it. Fixed-camera live video/sound has passed
   with Home selecting 16 kHz, and a new HSV clip played with sound during
@@ -164,8 +164,8 @@ On the fixed camera, an isolated filesystem test passed real write failures
 from a full filesystem, automatic recorder recovery and decoded HEVC/AAC
 recordings after recovery. A separate low-space test verified oldest-file
 retention while preserving active and unrelated files. These tests used
-synthetic footage; physical card removal/reinsertion on the release candidate
-and equivalent Pan/Tilt validation remain hardware release gates.
+synthetic footage; removing and reinserting a card has not been tried on
+either camera.
 
 ## Storage and recovery limits
 
@@ -195,25 +195,25 @@ timestamps. Video accumulates in the meantime, so some video queue capacity is
 already occupied during normal operation. These bounds describe the current
 implementation; they do not guarantee loss-free recording during every SD stall.
 
-A healthy mounted ext4 SD card is required to save footage. The recorder never falls back to
-internal flash, formats the card, or adopts unrelated files for deletion.
-Eufy's SD timeline is not a supported viewer for these MP4 files.
+A healthy mounted ext4 SD card is required to save footage. The recorder never
+falls back to internal flash, formats the card, or adopts unrelated files for
+deletion. Eufy's SD timeline is not a supported viewer for these MP4 files.
 
-The storage-independent startup candidate lets streaming start while the recorder
-waits for a writable card. Its startup check still requires advancing audio and
-video, a responsive recorder and the expected capture hooks. The CLI reports
-“Waiting for writable storage”; that does not mean footage is being recorded.
-A missing card no longer expires the recording startup deadline once the encoder
-profile is ready. These checks pass offline; card-absent startup and reinsertion
-still require camera validation before this candidate is qualified.
+Streaming starts while the recorder waits for a writable card. Its startup
+check still requires advancing audio and video, a responsive recorder and the
+expected capture hooks. The CLI reports “Waiting for writable storage”; that
+does not mean footage is being recorded. A missing card no longer expires the
+recording startup deadline once the encoder profile is ready. These checks
+pass in tests; starting without a card and inserting one later have not been
+tried on a camera.
 
-The storage recovery state machine closes the segment on storage loss, discards
-media while storage is unavailable, and attempts to reopen validated storage
-before resuming at a fresh keyframe. It does not buffer all missing footage in
-RAM. Physical card removal/reinsertion on the final candidate remains unverified.
-Status exposes storage waiting/recovery/discard counters; waiting is not active
-recording. A persistent startup failure still retains its boot guard and can
-select baseline streaming on the next boot.
+The storage recovery state machine closes the segment on storage loss,
+discards media while storage is unavailable, and attempts to reopen validated
+storage before resuming at a fresh keyframe. It does not buffer all missing
+footage in RAM. Removing and reinserting a card while the camera runs has not
+been tried on a camera. Status exposes storage waiting/recovery/discard
+counters; waiting is not active recording. A persistent startup failure still
+retains its boot guard and can select baseline streaming on the next boot.
 
 Forward video timestamp gaps over one second now use the queue discontinuity
 path: close the segment and await a fresh keyframe without stretching a stale

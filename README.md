@@ -57,10 +57,12 @@ tested, and [recording and audio](docs/RECORDING.md) for the MP4 details.
 
 | Camera | Model | Install from | Image built on |
 | --- | --- | --- | --- |
-| Indoor Cam 2K, fixed | T8400P | stock 2.3.2.4 | 2.3.2.6 |
-| Indoor Cam 2K Pan & Tilt | T8410P | stock 2.3.2.4 | 2.3.2.6 |
+| Indoor Cam 2K, fixed | T8400P | stock 2.3.2.4 or 2.3.2.6 | 2.3.2.6 |
+| Indoor Cam 2K Pan & Tilt | T8410P | stock 2.3.2.4 or 2.3.2.6 | 2.3.2.6 |
 
-Other models and firmware versions are not supported. The installer checks
+A first installation from stock 2.3.2.6 passed on the fixed camera after
+`eufyctl uninstall` had put it back on stock. Other models and firmware
+versions are not supported. The installer checks
 the camera itself; a matching product name is not enough.
 
 ## Get started
@@ -75,11 +77,17 @@ python3 installer/eufy_installer.py doctor
 ./eufyctl install --name camera
 ```
 
-The installer picks the model from your account, builds the firmware on your
-Mac, prompts when Bluetooth is listening and asks for a yes or no before it
-flashes. Keep the power connected during an update. Modified firmware can
-leave a camera unusable, and the fallback to stock streaming is not a full
-firmware recovery.
+The installer walks through seven numbered steps: it checks your Mac, signs
+in, builds the firmware for your camera, checks the camera can update from
+your Mac, asks for a yes or no before it flashes, and starts streaming. You
+press the camera's SYNC button two or three times, each time it asks. Each
+step shows one line of progress; Ctrl-T shows every detail, and the whole run
+is kept in `install.log` in the session folder. At the end it offers the
+recommended settings (2K for RTSP and SD, plain MP4, HEVC, the 20 fps profile,
+Talk and ONVIF), which `./eufyctl setup camera --apply` also sets later.
+`./eufyctl uninstall camera` puts Eufy's own firmware back. Keep the power
+connected during an update. Modified firmware can leave a camera unusable, and
+the fallback to stock streaming is not a full firmware recovery.
 
 [Read the installation and recovery guide before flashing.](installer/README.md)
 Add `--validate` for longer decoding checks and guided checks in Home.
@@ -89,6 +97,7 @@ Add `--validate` for longer decoding checks and guided checks in Home.
 ```sh
 ./eufyctl list
 ./eufyctl status camera
+./eufyctl setup camera --apply                            # the recommended settings
 ./eufyctl rtsp camera --reveal --url-only
 ./eufyctl footage camera                                  # today's clips on the card
 ./eufyctl footage camera get --since 14:00 --until 15:00  # download them

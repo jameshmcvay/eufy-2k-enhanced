@@ -15,7 +15,7 @@ async function main(){
  const [file,ip,action]=process.argv.slice(2);
  if(process.argv.length!==5||!['connect','reboot','update'].includes(action))throw Error('invalid-arguments');
  const session=read(file),s=session;
- if(!/^T84[01]0P[A-Z0-9]{8,20}$/.test(s.station_sn)||!(s.firmware==='2.3.2.4'||(s.firmware==='2.3.2.6'&&s.recovery_base==='2.3.2.4'))||s.dsk_expiration*1000<Date.now()+120000)throw Error('invalid-or-expired-session');
+ if(!/^T84[01]0P[A-Z0-9]{8,20}$/.test(s.station_sn)||!(s.firmware==='2.3.2.4'||s.firmware==='2.3.2.6')||s.dsk_expiration*1000<Date.now()+120000)throw Error('invalid-or-expired-session');
  if(!/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(ip)||!require('node:net').isIPv4(ip))throw Error('invalid-address');
  const source=clientPath('p2p/session.js');
  if(crypto.createHash('sha256').update(fs.readFileSync(source)).digest('hex')!==EXPECTED)throw Error('unreviewed-client');

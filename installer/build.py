@@ -55,15 +55,16 @@ def prepare(state):
     require(platform.system()=='Darwin' and platform.machine()=='arm64','Initial build supports Apple Silicon macOS only.')
     cache=cache_dir()
     for name,(remote,size,digest) in VENDOR.items():
-        print(f'Verifying vendor {name}…',flush=True)
+        if os.environ.get('EUFY_GUIDE')!='1':print(f'Verifying vendor {name}…',flush=True)
         download('https://cdn-eu-public.eufylife.com/security/'+remote,vendor_cache(cache)/name,digest,size)
     for name,(url,size,digest) in SOURCES.items():
-        print(f'Verifying {name}…',flush=True)
+        if os.environ.get('EUFY_GUIDE')!='1':print(f'Verifying {name}…',flush=True)
         download(url,cache/name,digest,size)
     from fdk_headers import prepare as prepare_headers
     prepare_headers()
     save(state/'dependencies.json',{'schema':1,'vendor':{name:sha(vendor_cache(cache)/name) for name in VENDOR},'verified':True})
-    print('Downloads verified; no camera contacted.',flush=True)
+    from guide import say
+    say('Downloads verified; no camera contacted.','✓ Eufy firmware and build tools downloaded and checked.')
 
 def extract_archive(archive,dest):
     with tarfile.open(archive) as f: f.extractall(dest,filter='data')
@@ -380,4 +381,6 @@ def build(state):
     report['jpeg_source2_module_sha256']=jpeg_report['module_sha256']
     report['sources']=sources
     save(state/'build.json',report)
-    print(f"Firmware ready ({report['bytes']/1048576:.2f} MiB). Reproducible build and extracted contents verified.\nNo firmware has been installed.",flush=True)
+    from guide import say
+    say(f"Firmware ready ({report['bytes']/1048576:.2f} MiB). Reproducible build and extracted contents verified.\nNo firmware has been installed.",
+        f"✓ Firmware built for this camera ({report['bytes']/1048576:.2f} MiB) and checked. Nothing installed yet.")

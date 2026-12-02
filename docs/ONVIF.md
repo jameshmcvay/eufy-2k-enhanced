@@ -34,11 +34,11 @@ incorrect H.264 profile; Media2 and events remain available. H.264 retains
 legacy Media1 access. Media2 uses the same WS-Security authentication and
 read-only method restrictions.
 
-This candidate has passed host tests, reproducible cross-compilation and
-isolated camera-side protocol tests for H.264/16 kHz, H.264/48 kHz and
-HEVC/48 kHz. Authentication, replay rejection, event snapshots and queue
-reconnect/overflow checks passed. Fixed deployment has passed; final-image
-qualification on both models and current recorder acceptance remain pending.
+ONVIF has passed host tests, reproducible cross-compilation and isolated
+camera-side protocol tests for H.264/16 kHz, H.264/48 kHz and HEVC/48 kHz.
+Authentication, replay rejection, event snapshots and queue
+reconnect/overflow checks passed. It runs on both cameras with their current
+images; acceptance by current recorder software has not been checked again.
 Audio profile/configuration/option responses now select 16 kHz/32 kbps or
 48 kHz/128 kbps from the active AAC-LC profile. The pinned upstream templates
 and option generators were corrected together. Hardware SOAP responses for both audio profiles passed; this does not establish
@@ -112,7 +112,7 @@ initial streaming checks still dominate, so substantial startup reduction
 remains open. The revision prevents later progress states from tearing down
 a previously confirmed instance.
 
-After installing and confirming a firmware candidate with `onvif-version=1`:
+On firmware with `onvif-version=1`, once its start-up is confirmed:
 
 ```sh
 ./eufyctl onvif fixed                 # boot_hook_available must be true
@@ -185,7 +185,7 @@ address-change, credential-change shutdown and cleanup fixtures; long-running
 native mode tested through a temporary loopback listener with an independent
 35-second timeout. A later ordinary reboot passed with Kestrel reconnection and Home playback
 confirmed by the owner. This does not substitute for cold-power-loss, long-run
-resource or Wi-Fi recovery checks on the installed candidate.
+resource or Wi-Fi recovery checks on the installed image.
 
 ## Implemented scope
 
@@ -204,7 +204,7 @@ resource or Wi-Fi recovery checks on the installed candidate.
   as implemented. Unsupported requests receive faults.
 - A private-interface HTTP listener with a 16 KiB request limit and at most two
   request workers. Discovery is bound to the selected interface; IPv6 is not
-  enabled in this candidate. Begin with one recorder.
+  enabled. Begin with one recorder.
 - A supervisor stops the whole trial if a component exits, and removes its
   own IPC and runtime state. Camera streaming processes are never killed.
 

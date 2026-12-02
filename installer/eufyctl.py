@@ -32,6 +32,12 @@ def main():
     update.add_argument('camera');update.add_argument('--state',type=Path)
     update.add_argument('--installation-state',type=Path,help='Original verified installation directory')
     update.add_argument('--prepare-only',action='store_true',help='Build and verify local files; do not stage files or pause recording')
+    setup_parser=sub.add_parser('setup',help='Apply the recommended settings in the order they need')
+    setup_parser.add_argument('camera');setup_parser.add_argument('--apply',action='store_true',help='Set them; restarts the camera once or twice')
+    uninstall=sub.add_parser('uninstall',help='Return an installed camera to Eufy stock firmware over SSH')
+    uninstall.add_argument('camera')
+    uninstall.add_argument('--prepare-only',action='store_true',help='Build and check the stock files; do not touch the camera')
+    update.add_argument('--inspected-boot',metavar='BOOT',help='Resume verification on this boot after an inspected reboot that followed the update reboot')
     cleanup=sub.add_parser('cleanup',help='Remove obsolete verified SD installer payloads; preserve recordings and local recovery copies')
     cleanup.add_argument('camera');cleanup.add_argument('--dry-run',action='store_true',help='Preview eligible payloads without deleting files')
     cleanup.add_argument('--state-root',type=Path,action='append',default=[],help='Also search this private parent directory for completed update sessions')
@@ -148,6 +154,14 @@ def main():
         try:run(a)
         except KeyboardInterrupt:raise Stop('Update monitoring interrupted. Keep power connected; resume the printed session. Do not start another update.') from None
         return
+    if a.command=='setup':
+        from setup_flow import setup
+        setup(a);return
+    if a.command=='uninstall':
+        from root_update import uninstall
+        try:uninstall(a)
+        except KeyboardInterrupt:raise Stop('Uninstall monitoring interrupted. Keep power connected; the camera may be restarting on stock firmware.') from None
+        return
     if a.command=='cleanup':
         from update_cleanup import run
         run(a);return
@@ -260,6 +274,8 @@ def main():
 
 if __name__=='__main__':
     try:main()
-    except Stop as e:print(str(e),file=sys.stderr);sys.exit(1)
+    except Stop as e:
+        if not getattr(e,'shown',False):print(str(e),file=sys.stderr)
+        sys.exit(1)
     except KeyboardInterrupt:print('Interrupted.',file=sys.stderr);sys.exit(130)
     except Exception as e:print('Stopped: '+type(e).__name__+'. Private diagnostics withheld.',file=sys.stderr);sys.exit(1)

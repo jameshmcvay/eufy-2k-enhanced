@@ -59,16 +59,19 @@ def backup(state,layout):
         require(previous['partitions']==layout and all((folder/e['file']).stat().st_size==e['bytes'] and sha(folder/e['file'])==e['sha256'] for e in previous['files']),'Saved backup mismatch.')
         return previous
     entries=[]
-    for p in layout:
-        number=p['number'];size=p['bytes'];dest=folder/f'mtd{number}.img'
-        require(not dest.exists(),'Partial backup exists; inspect it before retrying.')
-        print(f'Backing up flash partition {number} ({size} bytes)…',flush=True)
-        blob=ssh(state,f'dd if=/dev/mtdblock{number} bs=65536 2>/dev/null',timeout=120)
-        require(len(blob)==size,'Flash readback length mismatch.')
-        # Writable partitions can change while running. This is a recovery
-        # snapshot, not an atomic whole-device image; no filesystem is frozen.
-        with dest.open('xb') as out:out.write(blob);out.flush();os.fsync(out.fileno())
-        entries.append({'file':dest.name,'bytes':len(blob),'sha256':hashlib.sha256(blob).hexdigest()})
+    from guide import active
+    import contextlib
+    with (progress(f'Backing up all {len(layout)} flash partitions to this Mac') if active() else contextlib.nullcontext()):
+        for p in layout:
+            number=p['number'];size=p['bytes'];dest=folder/f'mtd{number}.img'
+            require(not dest.exists(),'Partial backup exists; inspect it before retrying.')
+            if not active():print(f'Backing up flash partition {number} ({size} bytes)…',flush=True)
+            blob=ssh(state,f'dd if=/dev/mtdblock{number} bs=65536 2>/dev/null',timeout=120)
+            require(len(blob)==size,'Flash readback length mismatch.')
+            # Writable partitions can change while running. This is a recovery
+            # snapshot, not an atomic whole-device image; no filesystem is frozen.
+            with dest.open('xb') as out:out.write(blob);out.flush();os.fsync(out.fileno())
+            entries.append({'file':dest.name,'bytes':len(blob),'sha256':hashlib.sha256(blob).hexdigest()})
     report={'scope':'post-bootstrap recovery snapshot; writable partitions are not atomic',
             'contains_device_secrets':True,'partitions':layout,'files':entries}
     save(state/'backup.json',report);return report
@@ -120,8 +123,9 @@ def verify(state,backups=True):
     sensor=ssh(state,'cat /proc/jz/sinfo/info').decode().strip()
     require(any(re.search(r'\b'+name+r'\b',sensor) for name in ('sc3235','sc3335','sc3338')),'Sensor is not in the reviewed vendor family.')
     mode=readback_mode(build)
-    print('Verifying installed firmware with paced reads…' if mode=='paced-v1' else
-          'Verifying installed firmware with the legacy reader…',flush=True)
+    from guide import say
+    say('Verifying installed firmware with paced reads…' if mode=='paced-v1' else
+        'Verifying installed firmware with the legacy reader…','· Reading the installed firmware back…')
     app=read_firmware_partition(state,build,'appfs')
     require(len(app)==0xe00000 and hashlib.sha256(app[:build['bytes']]).hexdigest()==build['sha256'],'Installed appfs readback differs from the built image.')
     kernel=read_firmware_partition(state,build,'kernel')
@@ -137,7 +141,9 @@ def verify(state,backups=True):
             'manifest_verified':True,'cloud_domain_restored':True,'sensor':sensor,'partitions':layout,'time':time.time(),
             'target_id_sha256':hashlib.sha256(target['station_sn'].encode()).hexdigest(),'image_sha256':build['sha256']}
     save(state/'verification.json',report)
-    print('Identity, firmware readbacks, component manifest, sensor family and cloud restoration verified.',flush=True)
+    from guide import say
+    say('Identity, firmware readbacks, component manifest, sensor family and cloud restoration verified.',
+        '✓ Installed and read back: firmware, kernel, camera identity and Eufy\'s server address all check out.')
     return report
 
 def wait_reboot(state,old,seconds=240):
@@ -270,7 +276,8 @@ def health(state,expected_status,*,expected_boot=None):
                 if not error.retryable_read:raise
                 if disconnected is None:
                     disconnected=time.monotonic()
-                    print('Camera connection interrupted; checking for reconnection…',flush=True)
+                    from guide import say
+                    say('Camera connection interrupted; checking for reconnection…','· Reconnecting to the camera…')
                 if time.monotonic()-disconnected>=60:
                     raise Stop('Camera remains unreachable. Startup verification is incomplete; resume the saved session when its network is available. No update or reboot was repeated.') from None
                 time.sleep(5)
@@ -361,7 +368,8 @@ def rtsp_check(state, seconds=90):
         raise
     save(state/'rtsp-readiness.json',{'boot_id':boot,**readiness})
     require(identity(state)==boot,'Camera rebooted while waiting for RTSP; playback check was not started.')
-    print(f'Checking RTSP video/audio for {seconds} seconds; no media is saved…',flush=True)
+    from guide import say
+    say(f'Checking RTSP video/audio for {seconds} seconds; no media is saved…',f'· Checking RTSP video and sound for {seconds} s; nothing is saved…')
     # Measure dimensions and decode in one connection. The native server may
     # still be tearing down a short probe when an immediate second client joins.
     output=run(['node',DIAG/'rtsp_decode_watch.js',str(seconds)],input=url.encode(),env=env,timeout=seconds+20)
@@ -379,7 +387,8 @@ def rtsp_check(state, seconds=90):
     save(state/'rtsp.json',{'boot_id':boot,'time':time.time(),'decode':final,'readiness':readiness,'footage_saved':False,
                           'expected_fps':expected_fps,'delivered_fps':delivered_fps,
                           'frame_rate_scope':'Average decoded frames per wall second; not proof of even cadence or long-term continuity.'})
-    print('RTSP video, audio, resolution and delivered frame rate passed.',flush=True)
+    from guide import say
+    say('RTSP video, audio, resolution and delivered frame rate passed.','✓ RTSP video and sound look right.')
 
 def homekit_paired(state):
     resume=ini(ssh(state,'cat /userdata/user_info/homekit_resume.ini').decode())
@@ -441,8 +450,10 @@ sync
     result=health(state,'ready-for-playback-verification');save(state/'trial.json',result)
     rtsp_check(state,seconds)
     save(state/'state.json',{'schema':1,'phase':'awaiting_playback','boot_id':result['boot_id']})
-    print('Streaming checks passed. Finalizing startup verification.' if seconds==30 else
-          'Trial running. Check Home live video/audio and a NEW HSV clip. Until confirmed, the next reboot selects stock streaming.')
+    from guide import say
+    say('Streaming checks passed. Finalizing startup verification.' if seconds==30 else
+        'Trial running. Check Home live video/audio and a NEW HSV clip. Until confirmed, the next reboot selects stock streaming.',
+        '✓ Streaming works. Now one ordinary restart to check it comes back by itself.' if seconds==30 else None)
 
 def trial(state, seconds=90):
     record=load(state/'state.json')
@@ -466,7 +477,8 @@ def finish_confirmation(state,record,seconds):
     save(state/'confirmed.json',result)
     save(state/'state.json',{'schema':1,'phase':'confirmed','boot_id':result['boot_id'],
                             'owner_playback_verified':result['owner_playback_verified']})
-    print('Streaming startup verified after reboot. SSH recovery remains available.')
+    from guide import say
+    say('Streaming startup verified after reboot. SSH recovery remains available.','✓ It came back by itself after the restart.')
 
 def continue_confirmation(state,record,seconds):
     require(record.get('owner_playback_verified') is True or record.get('automated_streaming_verified') is True,

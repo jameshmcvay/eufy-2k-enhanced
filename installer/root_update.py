@@ -206,7 +206,7 @@ def report_recording_pause(state,root,camera):
     reboot=shlex.join(['./eufyctl','--config-dir',str(root),'reboot',camera,'--apply'])
     print('SD recording may be paused. Resume this update, or restore recording with:\n'+reboot,flush=True)
 
-def stage(target,state,record):
+def stage(target,state,record,payload=None):
     b=checked_build(target,state)
     boot=preflight(target,state)
     before=remote(target,'dmesg')
@@ -239,7 +239,8 @@ def stage(target,state,record):
     sd=record['stage_dir'];require(re.fullmatch(r'/media/mmcblk0p1/\.eufy-update-[0-9a-f]{16}',sd),'Unsafe stage path.')
     remote(target,"set -e; free=$(/bin/busybox df -k /media/mmcblk0p1 | awk 'END {print $4}'); case \"$free\" in ''|*[!0-9]*) exit 1;; esac; test \"$free\" -ge 32768; test ! -L "+sd+'; umask 077; mkdir -p '+sd)
     payloads={}
-    for name,path in [('appfs.img',Path(b['image'])),('uImage',Path(b['kernel']))]:
+    files=payload or {'appfs.img':Path(b['image']),'uImage':Path(b['kernel'])}
+    for name,path in [('appfs.img',files['appfs.img']),('uImage',files['uImage'])]:
         data=path.read_bytes();digest=hashlib.md5(data).hexdigest()
         print('Staging and direct-reading '+name+'…',flush=True)
         written=json.loads(remote(target,runtime+'/staged-write '+name+' '+str(len(data)),input=data,timeout=150))
@@ -258,16 +259,19 @@ def stage(target,state,record):
     wd=runtime+'/update-watchdog '+pid
     require(json.loads(remote(target,wd+' inspect'))['stock_code'],'Watchdog handoff is not in its original state.')
     require(json.loads(remote(target,wd+' check'))['result']==0,'Watchdog preflight refused; no flash triggered.')
-    record.update(phase='prepared',boot=boot,pid=pid,runtime=runtime,payloads=payloads,image_sha256=b['sha256'],
+    record.update(phase='prepared',boot=boot,pid=pid,runtime=runtime,payloads=payloads,stock=bool(payload),
+                  image_sha256=payloads['appfs.img']['sha256'] if payload else b['sha256'],
                   helper_md5={p.name:hashlib.md5(p.read_bytes()).hexdigest() for p in tools.iterdir()})
     save(state/'root-update.json',record)
     return record
 
-def dispatch(target,state,record):
+def dispatch(target,state,record,before_trigger=None):
     require(not (state/'root-update-attempt.json').exists(),'An update was already attempted; verify only, never replay.')
     require(preflight(target,state)==record['boot'],'Camera rebooted; prepare again before update.')
     require(remote(target,'pidof home_security').strip()==record['pid'],'Camera application restarted; prepare again.')
-    b=load(state/'build.json');require(b['sha256']==record['image_sha256'],'Prepared image changed.')
+    b=load(state/'build.json')
+    from build import VENDOR
+    require(record['image_sha256']==(VENDOR['appfs.img'][2] if record.get('stock') else b['sha256']),'Prepared image changed.')
     from build_sources import current
     require(current(b),'Firmware sources changed after preparation.')
     for name,digest in record['helper_md5'].items():
@@ -284,7 +288,7 @@ def dispatch(target,state,record):
     clean_kernel(before,remote(target,'dmesg'))
     # Publish the irreversible-attempt journal BEFORE handoff or trigger files.
     disabled=executor_policy(target)
-    attempt={'phase':'preparing-trigger','boot_before':record['boot'],'image_sha256':b['sha256'],'automatic_retry_allowed':False,'updater_disabled_before':disabled}
+    attempt={'phase':'preparing-trigger','boot_before':record['boot'],'image_sha256':record['image_sha256'],'stock':bool(record.get('stock')),'automatic_retry_allowed':False,'updater_disabled_before':disabled}
     save(state/'root-update-attempt.json',attempt)
     wd=record['runtime']+'/update-watchdog '+record['pid'];armed=False;trigger=False
     old_handler=signal.getsignal(signal.SIGINT)
@@ -303,6 +307,7 @@ def dispatch(target,state,record):
         if disabled:
             attempt['phase']='local-executor-starting';save(state/'root-update-attempt.json',attempt)
             start_local_executor(target)
+        if before_trigger:before_trigger()
         require(remote(target,'cat /userdata/user_info/ota_label',binary=True)==bytes(4),'OTA label changed before dispatch.')
         remote(target,'set -e; umask 077; cat > /userdata/user_info/ota_label.local-update; sync',input=bytes([2,0,0,0]))
         attempt['phase']='trigger-dispatching';save(state/'root-update-attempt.json',attempt);trigger=True
@@ -318,9 +323,10 @@ def dispatch(target,state,record):
         raise
     finally:signal.signal(signal.SIGINT,old_handler)
 
-def verify(target,state):
+def verify(target,state,inspected=None):
     attempt=load(state/'root-update-attempt.json')
     require(attempt['phase']=='trigger-dispatching','No verified dispatch checkpoint. Inspect the saved attempt; no automatic replay.')
+    require(inspected is None or 'observed_boot' in attempt,'--inspected-boot applies only after the update reboot was confirmed.')
     def checkpoint(stage):
         attempt['verification_stage']=stage
         save(state/'root-update-attempt.json',attempt)
@@ -329,8 +335,18 @@ def verify(target,state):
         boot=attempt['observed_boot']
         require(isinstance(boot,str) and re.fullmatch(r'[0-9a-f-]{36}',boot),
                 'Invalid saved reboot identity; inspect the update record.')
-        require(device.identity(state)==boot,
-                'Camera boot changed after the update reboot was confirmed. Inspect startup; no update or reboot was repeated.')
+        current=device.identity(state)
+        if inspected is not None:
+            require(current!=boot,'The camera is still on the boot the update confirmed; resume without --inspected-boot.')
+            require(re.fullmatch(r'[0-9a-f]{8}[0-9a-f-]{0,28}',inspected) and current.startswith(inspected),
+                    'The camera is not on the inspected boot. Nothing was changed.')
+            # Kept in the record; the boot must still pass every check below.
+            attempt.setdefault('inspected_boots',[]).append({'observed':boot,'accepted':current,'time':time.time()})
+            attempt['observed_boot']=current;save(state/'root-update-attempt.json',attempt)
+            print('Checking inspected boot '+current[:8]+' in place of '+boot[:8]+'.',flush=True)
+            boot=current
+        require(current==boot,
+                'Camera boot changed after the update reboot was confirmed. Inspect startup, then resume with --inspected-boot '+current[:8]+'; no update or reboot was repeated.')
     else:
         checkpoint('waiting-reboot')
         boot=device.wait_reboot(state,attempt['boot_before'],seconds=240)
@@ -415,10 +431,14 @@ def run(args):
             record=load(state/'root-update.json')
             require(record['identity_sha256']==target['identity_sha256'],'Update session belongs to another camera.')
             require(sha(Path(target['key']))==sha(state/'ssh_key'),'Update session SSH key differs from the enrolled camera key.')
+            inspected=getattr(args,'inspected_boot',None)
+            pending=(state/'root-update-attempt.json').exists() and load(state/'root-update-attempt.json')['phase']!='verified'
+            require(inspected is None or (pending and not args.prepare_only),
+                    '--inspected-boot only resumes the verification of a dispatched update; nothing was built or sent.')
             if (state/'root-update-attempt.json').exists():
                 if load(state/'root-update-attempt.json')['phase']=='verified':
                     print('This update is already verified; no flash repeated.')
-                else:verify(target,state)
+                else:verify(target,state,inspected)
                 if not args.prepare_only:
                     update_cleanup.after_update(target,root,args.camera)
                     refresh_onvif(target,args.camera)
@@ -456,3 +476,81 @@ def run(args):
             except BaseException:
                 if not previous_pause:report_recording_pause(state,root,args.camera)
                 raise
+
+# Our own folders on /data. eufy-control stays: the update hand-off reads its updater policy.
+STOCK_REMOVES=('/data/eufy-streaming','/data/eufy-onvif','/data/eufy-audio-trial','/data/record.ini.before-continue-test')
+
+def stock_payload():
+    """Eufy's own appfs and kernel for the current base, as the build downloaded and pinned them."""
+    from build import VENDOR,cache_dir,vendor_cache
+    folder=vendor_cache(cache_dir());paths={}
+    for name in ('appfs.img','uImage'):
+        _,size,digest=VENDOR[name];path=folder/name
+        require(path.is_file() and not path.is_symlink() and path.stat().st_size==size and sha(path)==digest,
+                'Stock '+name+' is missing or changed; run update CAMERA --prepare-only first.')
+        paths[name]=path
+    return paths
+
+def tcp_state(host,port):
+    import socket
+    try:
+        with socket.create_connection((host,port),timeout=3):return 'open'
+    except ConnectionRefusedError:return 'refused'
+    except OSError:return 'silent'
+
+def pings(host):
+    import subprocess
+    return subprocess.run(['ping','-c','1','-t','3',host],capture_output=True).returncode==0
+
+def verify_stock(target,state,seconds=900,settle=60,probe=None,alive=None,clock=time.time,sleep=time.sleep):
+    """Stock firmware has no SSH. Wait for our SSH to go away in the reboot, then for the camera to
+    answer pings with our SSH port closed for a full minute."""
+    probe=probe or (lambda:tcp_state(target['host'],target['port']));alive=alive or (lambda:pings(target['host']))
+    attempt=load(state/'root-update-attempt.json')
+    require(attempt.get('stock') is True and attempt['phase']=='trigger-dispatching','No stock dispatch to check.')
+    went_away=False;closed_since=None;end=clock()+seconds
+    while clock()<end:
+        port=probe()
+        if port=='open':
+            require(not went_away,'SSH answered again after the reboot: the custom firmware is still running. Check it with eufyctl status CAMERA.')
+            closed_since=None
+        else:
+            went_away=True
+            if alive():
+                closed_since=closed_since or clock()
+                if clock()-closed_since>=settle:
+                    attempt.update(phase='stock-network-confirmed',checked=clock());save(state/'root-update-attempt.json',attempt)
+                    return
+            else:closed_since=None
+        sleep(5)
+    raise Stop('The camera has not come back on the network with its SSH port closed. Leave power connected and check the Eufy app.')
+
+def uninstall(args):
+    root=control.directory(args.config_dir)
+    with lock(root):
+        target=control.target_load(root,args.camera)
+        indexes=control.directory(root/'updates');index=indexes/(control.alias(args.camera)+'.json')
+        if index.exists():
+            saved=private_dir(Path(load(index)['state']))
+            if (saved/'root-update-attempt.json').exists():
+                require(load(saved/'root-update-attempt.json').get('phase')=='verified',
+                        'An update attempt is unresolved. Run update '+args.camera+' to verify it first.')
+        state=create(target,args.camera,getattr(args,'installation_state',None))
+        print('Private uninstall session: '+str(state),flush=True)
+        with lock(state):
+            from build import build,prepare
+            prepare(state);build(state)
+            checked_build(target,state)
+            stock=stock_payload()
+            s=firmware_target(state)
+            if args.prepare_only:
+                print('Stock files verified. Nothing staged and no recording paused.',flush=True);return
+            from prompts import confirm_camera
+            print('This removes the custom firmware and its SSH access. Keep power and the SD card connected.',flush=True)
+            require(confirm_camera('Restore stock firmware on',s,args.camera),'Cancelled before anything was staged.')
+            record=stage(target,state,load(state/'root-update.json'),payload=stock)
+            dispatch(target,state,record,before_trigger=lambda:remote(target,'rm -rf '+' '.join(STOCK_REMOVES)+'; sync'))
+            print('Waiting for the camera to restart on stock firmware…',flush=True)
+            verify_stock(target,state)
+            print('The camera is back on the network without our SSH: it runs Eufy\'s stock firmware.'
+                  '\nCheck it in the Eufy app. To install again: ./eufyctl install',flush=True)

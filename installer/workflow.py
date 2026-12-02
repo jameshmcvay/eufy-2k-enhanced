@@ -89,8 +89,11 @@ def run_ble(args,label,restore):
             except ValueError:continue
             if isinstance(event,dict) and event.get('event')=='scanning' and not prompted:
                 prompted=True
-                print('Bluetooth is listening. NOW press SYNC on '+label+' for about two seconds, then release.'+
-                      (' Restoring the original server address.' if restore else ''),flush=True)
+                from guide import say,PAD
+                say('Bluetooth is listening. NOW press SYNC on '+label+' for about two seconds, then release.'+
+                    (' Restoring the original server address.' if restore else ''),
+                    PAD+('▸ Press SYNC again now, to set the camera back to Eufy\'s server.' if restore else
+                         '▸ Press SYNC on the camera now, for about two seconds.'))
         return subprocess.CompletedProcess(args,process.wait(timeout=5),stdout=b''.join(output),stderr=b'')
     finally:
         if process.poll() is None:
@@ -209,7 +212,9 @@ class ProbeBluetooth:
         name=row.get('event')
         if name=='scanning' and not self.prompted:
             self.prompted=True
-            print('Bluetooth is listening. NOW press SYNC on '+camera_label(self.target)+' for about two seconds, then release.',flush=True)
+            from guide import say,PAD
+            say('Bluetooth is listening. NOW press SYNC on '+camera_label(self.target)+' for about two seconds, then release.',
+                PAD+'▸ Press SYNC on the camera now, for about two seconds.')
         if name=='camera_selected' and row.get('name','').lower()==self.network['ble_name'].lower():
             try:address=str(uuid.UUID(row.get('uuid',''))).upper()
             except (ValueError,TypeError,AttributeError):raise Stop('Invalid Bluetooth identity receipt.') from None
@@ -243,17 +248,24 @@ class ProbeBluetooth:
         raise Stop('The camera did not acknowledge the probe connection. Its restoration receipt is being checked.')
     def restore(self):
         if not load(self.state/'domain.json').get('restoration_required'):return
-        print('Restoring the original server address over the same Bluetooth connection…',flush=True)
-        if self.process.poll() is None:
-            try:self.process.stdin.write('restore\n');self.process.stdin.flush()
-            except (BrokenPipeError,OSError):pass
+        from guide import say
+        say('Restoring the original server address over the same Bluetooth connection…','· Setting the camera back to Eufy\'s update server…')
+        # A camera that already let go of Bluetooth cannot answer; do not wait for it.
+        if self.process.poll() is not None:
+            from guide import active
+            raise Stop('The camera was not set back to Eufy\'s update server yet.' if active() else
+                       'Server restoration is unverified. Resume this installation session to restore it before retrying.')
+        try:self.process.stdin.write('restore\n');self.process.stdin.flush()
+        except (BrokenPipeError,OSError):pass
         deadline=time.monotonic()+15
         while time.monotonic()<deadline:
             row=self.receive()
             if not load(self.state/'domain.json').get('restoration_required'):
                 print('Original server address acknowledged.',flush=True);return
             if row.get('event')=='process_exit':break
-        raise Stop('Server restoration is unverified. Resume this installation session to restore it before retrying.')
+        from guide import active
+        raise Stop('The camera was not set back to Eufy\'s update server yet.' if active() else
+                   'Server restoration is unverified. Resume this installation session to restore it before retrying.')
     def close(self):
         if self.process.poll() is None:
             self.process.terminate()
@@ -306,7 +318,8 @@ class Connection:
 
 def transfer(state,install):
     s,n=configured(state);session(state,fresh=True)
-    print(('INSTALL PREFLIGHT: ' if install else 'NO-FIRMWARE PROBE: ')+camera_label(s)+' at '+n['camera_ip'],flush=True)
+    from guide import active
+    if not active():print(('INSTALL PREFLIGHT: ' if install else 'NO-FIRMWARE PROBE: ')+camera_label(s)+' at '+n['camera_ip'],flush=True)
     require(n['ble_name'] and (n.get('ble_uuid') or n.get('ble_name_source')=='cloud_bt_mac'),
             'The account did not supply a Bluetooth identity; discover the selected camera first.')
     pending=load(state/'domain.json') if (state/'domain.json').exists() else {}
@@ -349,7 +362,8 @@ def transfer(state,install):
     signal.signal(signal.SIGINT,interrupt)
     try:
         client=Connection(state);client.connect()
-        print('Local connection ready. Using the selected camera Bluetooth connection…',flush=True)
+        from guide import say
+        say('Local connection ready. Using the selected camera Bluetooth connection…','· Listening for the camera over Bluetooth…')
         redirect_attempted=True
         if install:ble(state)
         else:
@@ -370,7 +384,9 @@ def transfer(state,install):
         if install:
             require(server.complete.is_set(),'Firmware transfer not confirmed. Keep power connected; do not repeat the update. Use verify when SSH returns.')
             save(state/'state.json',{'schema':1,'phase':'files_transferred_reboot_unverified'})
-            print('Both files transferred. Waiting for the camera to finish flashing; keep power connected.',flush=True)
+            from guide import say
+            say('Both files transferred. Waiting for the camera to finish flashing; keep power connected.',
+                '· The camera is installing. Keep it powered; this takes a few minutes…')
             deadline=time.monotonic()+300
             while time.monotonic()<deadline:
                 try:device.identity(state);break
@@ -381,7 +397,8 @@ def transfer(state,install):
             save(state/'state.json',{'schema':1,'phase':'installed_stock','boot_id':result['boot_id']})
         else:
             save(state/'probe.json',{'binding':binding(state),'time':time.time(),'request':server.request_metadata,'firmware_served':False})
-            print('Exact camera/version/update family observed. Probe served no firmware.',flush=True)
+            from guide import say
+            say('Exact camera/version/update family observed. Probe served no firmware.','✓ It is the right camera and version, and nothing was installed.')
     finally:
         restoration_error=None
         if client:client.close()
@@ -390,17 +407,23 @@ def transfer(state,install):
         # another camera command; the personalized image restores the domain.
         if probe_ble:
             try:probe_ble.restore()
-            except Stop as error:restoration_error=error;print(str(error),flush=True)
+            except Stop as error:
+                restoration_error=error
+                from guide import say
+                say(str(error),'· The camera let go of Bluetooth before it was set back to Eufy\'s update server.')
             finally:probe_ble.close()
         elif redirect_attempted and (not install or not dispatch_attempted) and (not (state/'domain.json').exists() or load(state/'domain.json').get('restoration_required',True)):
             try:ble(state,restore=True)
             except Exception:print('Cloud restoration remains unverified. Press SYNC briefly and run restore-domain.',flush=True)
         server.shutdown();server.server_close();thread.join(timeout=3)
         signal.signal(signal.SIGINT,previous_handler)
-        if restoration_error and load(state/'domain.json').get('restoration_required'):raise restoration_error
+        # The wizard restores straight after the check, so only a direct probe stops here.
+        from guide import active
+        if restoration_error and load(state/'domain.json').get('restoration_required') and not active():raise restoration_error
 
 def dispatch(a,state):
-    print('Selected camera: '+camera_label(session(state)),flush=True)
+    from guide import active
+    if not active():print('Selected camera: '+camera_label(session(state)),flush=True)
     if a.command=='configure':configure(a,state);return
     if a.command=='discover':discover(state);return
     if a.command=='scan':

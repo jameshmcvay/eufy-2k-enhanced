@@ -1,7 +1,7 @@
 # Installation and local camera controls
 
 For **T8400P** (fixed) and **T8410P** (Pan/Tilt) cameras on stock firmware
-**2.3.2.4**; the image it installs is built on 2.3.2.6. Read the [current limits](../docs/COMPATIBILITY.md)
+**2.3.2.4** or **2.3.2.6**; the image it installs is built on 2.3.2.6. Read the [current limits](../docs/COMPATIBILITY.md)
 before installing. Use the toolkit on cameras you own.
 
 ## Camera time

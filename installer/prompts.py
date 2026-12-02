@@ -19,5 +19,5 @@ def confirm(question):
     return answer.strip().lower() in ('y','yes')
 
 def confirm_camera(action,target,name=None):
-    require(action in ('Install firmware on','Update'),'Unsupported confirmation action.')
+    require(action in ('Install firmware on','Update','Restore stock firmware on'),'Unsupported confirmation action.')
     return confirm(action+' '+camera_name(target,name)+' now?')

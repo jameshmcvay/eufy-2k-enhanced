@@ -34,6 +34,19 @@ class Stop(RuntimeError):
 def progress(label):
     """Keep long offline build steps visibly alive without exposing compiler logs."""
     started=time.monotonic();done=threading.Event()
+    import os,sys
+    import guide
+    if guide.pages():
+        # Quiet: one live line that the next status replaces; a tick only in detail mode.
+        guide.status(label+'…')
+        def tick():
+            while not done.wait(5):
+                guide.status(f'{label}… {int(time.monotonic()-started)} s')
+        worker=threading.Thread(target=tick,daemon=True);worker.start()
+        try:yield
+        finally:done.set();worker.join()
+        if guide.detailed():guide.done(f'{label} ({int(time.monotonic()-started)} s)')
+        return
     print(label+'…',flush=True)
     def report():
         while not done.wait(15):
@@ -98,8 +111,9 @@ def session(state, fresh=False):
     s = load(state / 'session.json')
     require(s.get('schema') == 1 and re.fullmatch(r'T84[01]0P[A-Z0-9]{8,20}', s.get('station_sn', '')),
             'Unsupported camera identity.')
-    recovery = s.get('firmware') == '2.3.2.6' and s.get('recovery_base') == '2.3.2.4'
-    require((s.get('firmware') == '2.3.2.4' or recovery) and s.get('cloud_domain') in DOMAINS, 'Unsupported firmware or cloud region.')
+    # Stock 2.3.2.4 or 2.3.2.6; a recovery record names the base it came from.
+    require(s.get('firmware') in ('2.3.2.4', '2.3.2.6') and s.get('recovery_base') in (None, '2.3.2.4') and
+            s.get('cloud_domain') in DOMAINS, 'Unsupported firmware or cloud region.')
     for key in ('p2p_did', 'app_conn', 'account_id', 'dsk_key'):
         require(isinstance(s.get(key), str) and 0 < len(s[key]) < 4096, 'Incomplete camera session.')
     if fresh:

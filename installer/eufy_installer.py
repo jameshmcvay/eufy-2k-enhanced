@@ -15,11 +15,16 @@ def doctor(verbose=True):
     checks['macos_arm64'] = platform.system() == 'Darwin' and platform.machine() == 'arm64'
     checks['python_3_12_or_newer'] = sys.version_info >= (3,12)
     if verbose:print(json.dumps(checks,indent=2))
-    else:print('Requirements ready.' if all(checks.values()) else 'Missing requirements: '+', '.join(k for k,v in checks.items() if not v))
+    else:
+        from guide import active
+        if not active() or not all(checks.values()):
+            print('Requirements ready.' if all(checks.values()) else 'Missing requirements: '+', '.join(k for k,v in checks.items() if not v))
     require(all(checks.values()), 'Install missing prerequisites: Node >=20, Python >=3.12, Xcode command-line tools, squashfs and FFmpeg. Initial canary supports Apple Silicon macOS.')
 
 def main():
     os.umask(0o077)
+    from guide import indent_stage_output
+    indent_stage_output()
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('command', choices=['wizard','doctor','new','login','status','prepare','build','scan','discover','configure','probe','install','verify','rtsp','trial','confirm','rollback','restore-domain'])
     source=p.add_mutually_exclusive_group()
@@ -70,6 +75,8 @@ def main():
 if __name__=='__main__':
     try:main()
     except KeyboardInterrupt:print('\nInterrupted. Resume from status; do not disconnect camera power during an update.',file=sys.stderr);sys.exit(130)
-    except Stop as e:print(str(e),file=sys.stderr);sys.exit(1)
+    except Stop as e:
+        from guide import active,PAD
+        print((PAD+'✗ ' if active() else '')+str(e),file=sys.stderr);sys.exit(1)
     except Exception as e:
         print(f'Stopped: {type(e).__name__}. Raw diagnostics withheld to protect credentials.',file=sys.stderr);sys.exit(1)

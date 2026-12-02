@@ -4,6 +4,8 @@ const fs=require("node:fs"), path=require("node:path"), readline=require("node:r
 const {Writable}=require("node:stream");
 const DOMAINS=new Set(["https://security-app-eu.eufylife.com","https://security-app.eufylife.com"]);
 function fail(label){throw new Error(label);}
+const GUIDED=process.env.EUFY_GUIDE==="1",PAD="  ";
+function say(text){console.log(GUIDED?String(text).split("\n").map(l=>l?PAD+l:l).join("\n"):text);}
 function privateDir(dir){
   const st=fs.lstatSync(dir);
   if(!st.isDirectory()||st.isSymbolicLink()||st.uid!==process.getuid()||(st.mode&0o077))fail("private-directory-required");
@@ -16,7 +18,7 @@ async function ask(prompt,hidden=false){
   const out=new Writable({write(chunk,encoding,done){if(!mute)process.stdout.write(chunk,encoding);done();}});
   const rl=readline.createInterface({input:process.stdin,output:out,terminal:true});
   rl.on("SIGINT",()=>{process.stdout.write("\nCancelled.\n");process.exit(130);});
-  try{const pending=rl.question(prompt);mute=hidden;const value=await pending;if(hidden)process.stdout.write("\n");return value;}
+  try{const pending=rl.question((GUIDED?PAD:"")+prompt);mute=hidden;const value=await pending;if(hidden)process.stdout.write("\n");return value;}
   finally{mute=false;rl.close();}
 }
 function candidates(stations,model){
@@ -25,7 +27,7 @@ function candidates(stations,model){
 }
 function validateStation(s){
   if(!candidates([s]).length)fail("unsupported-model");
-  if(s.main_sw_version!=="2.3.2.4")fail("unsupported-firmware-version");
+  if(!["2.3.2.4","2.3.2.6"].includes(s.main_sw_version))fail("unsupported-firmware-version");
   if(![s.p2p_did,s.app_conn,s.member?.admin_user_id].every(v=>typeof v==="string"&&v.length>0&&v.length<4096))fail("incomplete-camera-metadata");
   if(!Number.isSafeInteger(s.device_type))fail("invalid-camera-type");
   return s;
@@ -66,9 +68,9 @@ async function main(){
   const {HTTPApi}=require('./client.js').loadCloudClient();
   const credentials=require('./credentials.js');credentials.accountName(account);
   let cached=null;
-  try{cached=credentials.read(account);}catch{console.log('Saved sign-in is unavailable. You can sign in manually; no camera commands have been sent.');}
+  try{cached=credentials.read(account);}catch{say('Saved sign-in is unavailable. You can sign in manually; no camera commands have been sent.');}
   remember=remember||cached!==null;
-  console.log(remember?'Your login session will be kept in macOS Keychain. Your password is not saved.':
+  if(!GUIDED||!remember)say(remember?'Your login session will be kept in macOS Keychain. Your password is not saved.':
     'Sign in to select a camera. Your password and cloud token are not saved. Use --remember to keep the login session in macOS Keychain.');
   let country=cached?.country,email=cached?.email;
   let api;
@@ -79,8 +81,8 @@ async function main(){
         api=await HTTPApi.initialize(country,email,'',cached.persistent);
         api.setToken(cached.token);api.setTokenExpiration(new Date(cached.expires_at));
         state=await loginStep(api,{force:false});
-        console.log('Reused your saved sign-in.');
-      }catch{api?.clearScheduleRenewAuthToken();api=undefined;console.log('Saved sign-in could not be reused. Please sign in again.');}
+        say('Reused your saved sign-in.');
+      }catch{api?.clearScheduleRenewAuthToken();api=undefined;say('Saved sign-in could not be reused. Please sign in again.');}
     }
     if(!state){
       country=country||(await ask("Account country code (e.g. NL): ")).trim().toUpperCase();
@@ -96,7 +98,7 @@ async function main(){
         const m=/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=\r\n]+)$/.exec(state.item||"");
         if(!m||m[2].length>2000000)fail("unsupported-captcha");
         const image=path.join(dir,`captcha-${n}.${m[1]}`);fs.writeFileSync(image,Buffer.from(m[2],"base64"),{flag:"wx",mode:0o600});
-        console.log(`Open this CAPTCHA image: ${image}`);
+        say(`Open this CAPTCHA image: ${image}`);
         state=await loginStep(api,{captcha:{captchaId:state.id,captchaCode:(await ask("CAPTCHA text: ")).trim()}});
         fs.unlinkSync(image);
       }
@@ -105,7 +107,7 @@ async function main(){
     const domain=api.getAPIBase().replace(/\/$/,"");if(!DOMAINS.has(domain))fail("unsupported-cloud-region");
     const stations=candidates(await api.getStationList(),model).filter(s=>!previous||s.station_sn===previous.station_sn);
     if(!stations.length)fail("no-supported-camera-in-account");
-    stations.forEach((s,i)=>console.log(`${i+1}. ${s.station_sn.slice(0,6)} …${s.station_sn.slice(-4)} — firmware ${String(s.main_sw_version).replace(/[^0-9.]/g,'')}`));
+    stations.forEach((s,i)=>say(`${i+1}. ${s.station_sn.slice(0,6)} …${s.station_sn.slice(-4)} — firmware ${String(s.main_sw_version).replace(/[^0-9.]/g,'')}`));
     const choice=stations.length===1?'1':await ask("Camera number: ");if(!/^[1-9][0-9]*$/.test(choice))fail("invalid-selection");
     const station=validateStation(stations[Number(choice)-1]);
     if(api.getPersistentData()?.user_id!==station.member.admin_user_id)fail("camera-owner-login-required");
@@ -124,10 +126,10 @@ async function main(){
     if(remember){
       try{
         credentials.store(account,{schema:1,country,email,token:api.getToken(),expires_at:api.getTokenExpiration()?.getTime(),persistent:api.getPersistentData()});
-        console.log('Login session saved in macOS Keychain.');
-      }catch{console.log('Login succeeded, but Keychain retention failed. No plain-text token fallback was used.');}
+        if(!GUIDED)say('Login session saved in macOS Keychain.');
+      }catch{say('Login succeeded, but Keychain retention failed. No plain-text token fallback was used.');}
     }
-    console.log(`Login complete. Private session: ${dir}\nNo camera commands sent.`);
+    if(!GUIDED)say(`Login complete. Private session: ${dir}\nNo camera commands sent.`);
   }finally{api?.clearScheduleRenewAuthToken();}
 }
 module.exports={candidates,validateStation,selectKey,loginStep};
