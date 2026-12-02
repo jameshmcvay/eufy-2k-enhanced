@@ -3,6 +3,7 @@
 
 Stages started by the wizard send their lines here too: shown in detail mode, always
 kept in the session log."""
+import json
 import os
 import re
 import shutil
@@ -13,7 +14,8 @@ TITLES = ('Check this Mac', 'Sign in', 'Build the firmware', 'Check the camera',
 TOTAL = len(TITLES)
 PAD = '  '
 NAME = 'Eufy 2K Enhanced'
-_page = {'current': 0, 'camera': None, 'status': False}
+_page = {'current': 0, 'camera': None, 'status': False, 'blank': True}
+_action = {}
 ANSI = re.compile(r'\033\[[0-9;?]*[A-Za-z]|\r')
 
 
@@ -31,6 +33,11 @@ def detailed():
     return not pages() or bool(flag and os.path.exists(flag))
 
 
+def quiet():
+    """A person at a terminal with details off: progress goes on the live line."""
+    return pages() and not detailed()
+
+
 def log(text):
     path = os.environ.get('EUFY_LOG')
     if path:
@@ -41,12 +48,86 @@ def log(text):
             pass
 
 
+def _action_file():
+    flag = os.environ.get('EUFY_DETAIL_FLAG')
+    return os.path.join(os.path.dirname(flag), 'action') if flag else None
+
+
+def _remember(text, up, manual=False):
+    """A ▸ line `up` rows above the cursor, to dim once it is done. Kept beside the
+    detail flag, since a stage prints the line and the wizard often prints next."""
+    if not pages():
+        return
+    data = {'text': text, 'up': up, 'manual': manual}
+    path = _action_file()
+    try:
+        if path:
+            with open(path, 'w') as f:
+                json.dump(data, f)
+            return
+    except OSError:
+        pass
+    _action.clear()
+    _action.update(data)
+
+
+def _forget():
+    path = _action_file()
+    data = None
+    if path and os.path.exists(path):
+        try:
+            with open(path) as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            pass
+    elif _action:
+        data = dict(_action)
+    return data
+
+
+def _drop():
+    _action.clear()
+    path = _action_file()
+    if path:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def aside(text):
+    """A line that does not end a pending ▸ action (Ctrl-T's notice): the ▸ line moves up one."""
+    _end_status()
+    sys.__stdout__.write(PAD + _style('2', text) + '\n')
+    sys.__stdout__.flush()
+    data = _forget()
+    if data:
+        _remember(data['text'], data['up'] + 1, data.get('manual', False))
+
+
+def settle(extra=0, manual=False):
+    """Dim the last ▸ line. `extra` rows were written below it since it was remembered."""
+    data = _forget()
+    if not data or (data.get('manual') and not manual):
+        return
+    _drop()
+    if not pages() or len(data['text']) >= shutil.get_terminal_size((80, 24)).columns:
+        return
+    up = data['up'] + extra
+    sys.__stdout__.write(f'\r\033[K\033[{up}A\r\033[K' + _style('2', data['text']) + f'\033[{up}B\r')
+    sys.__stdout__.flush()
+    _page['status'] = False
+
+
 def _out(text):
     """Pages go straight to the terminal, past a stage's filter; otherwise ordinary output."""
+    settle()
     log(text)
     stream = sys.__stdout__ if pages() else sys.stdout
     stream.write(text)
     stream.flush()
+    if text:
+        _page['blank'] = text.endswith('\n\n') or text == '\n'
 
 
 def _style(code, text):
@@ -81,6 +162,7 @@ def section(number, about=''):
     title = TITLES[number - 1]
     if pages():
         _end_status()
+        _drop()
         sys.__stdout__.write('\033[H\033[2J')
         who = (' · ' + _page['camera']) if _page['camera'] else ''
         _out('\n' + _style('2', NAME + who) + '\n\n' + _style('1', f'{number}/{TOTAL}  {title}') + '\n')
@@ -100,8 +182,9 @@ def status(text):
     if detailed():
         _out(PAD + '· ' + text + '\n')
         return
+    settle()
     log(PAD + '· ' + text + '\n')
-    sys.__stdout__.write('\r\033[K' + PAD + _style('2', text))
+    sys.__stdout__.write('\r\033[K' + PAD + text)
     sys.__stdout__.flush()
     _page['status'] = True
 
@@ -116,7 +199,9 @@ def done(text):
 
 def action(text):
     _end_status()
-    _out('\n' + PAD + _style('1', '▸ ' + text) + '\n\n')
+    _out(('' if _page['blank'] else '\n') + PAD + _style('1', '▸ ' + text) + '\n\n')
+    # Followed by a prompt the person answers; the caller dims it with settle(manual=True).
+    _remember(PAD + '▸ ' + text, 2, manual=True)
 
 
 def note(text):
@@ -169,10 +254,17 @@ class Stage:
             if not detailed() and line.strip().startswith('·'):
                 status(line.strip()[1:].strip())
             elif self._keep(line):
+                settle()
                 _end_status()
-                self.stream.write((_style('1', shown) if line.strip().startswith('▸') else shown) + '\n')
+                acting = line.strip().startswith('▸')
+                self.stream.write((_style('1', shown) if acting else shown) + '\n')
+                _page['blank'] = not shown.strip()
+                if acting:
+                    self.stream.flush()
+                    _remember(shown, 1)
         if self.pending and self.pending.rstrip().endswith((':', '?', ']')):
             # An input() prompt: show it now. The terminal echoes the answer and the newline.
+            settle()
             _end_status()
             self.stream.write(PAD + self.pending.lstrip())
             log(PAD + self.pending.lstrip() + '\n')

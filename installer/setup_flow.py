@@ -93,7 +93,7 @@ STEPS = [
 def apply(config_dir, camera, words, label):
     result = cli(config_dir, *[w.format(camera=camera) for w in words], '--apply')
     require(result.returncode == 0, label + ' was refused: ' + last_line(result))
-    guide.done(label)
+    (guide.status if guide.quiet() else guide.done)(label + (' ✓' if guide.quiet() else ''))
 
 
 def restart(config_dir, camera, why):
@@ -112,7 +112,9 @@ def setup(args):
     if not todo:
         guide.done('Everything recommended is already set.')
         return
-    guide.note('Recommended settings for ' + camera + ':\n' + '\n'.join('  · ' + t for t in todo))
+    if not (guide.active() and args.apply):
+        # The installer has already said what these are.
+        guide.note('Recommended settings for ' + camera + ':\n' + '\n'.join('  · ' + t for t in todo))
     if not args.apply:
         guide.note('\nAdd --apply to set them. It takes a few minutes and restarts the camera once or twice.')
         return
@@ -132,9 +134,9 @@ def setup(args):
         restart(config_dir, camera, 'Restarting to start with the new settings…')
         require(wait_for_start(config_dir, camera),
                 'The camera did not start with the new settings; check ./eufyctl status ' + camera + '.')
-        guide.done('Started with the new settings.')
+        (guide.status if guide.quiet() else guide.done)('Started with the new settings.')
     if not have['onvif']:
         apply(config_dir, camera, ('onvif', '{camera}', 'enable'), 'ONVIF on for recorder apps')
     result = cli(config_dir, 'check', camera, '--seconds', '30')
     require(result.returncode == 0 and 'passed' in result.stdout, 'The closing RTSP check did not pass: ' + last_line(result))
-    guide.done('RTSP video and sound checked.')
+    guide.done('Recommended settings on; RTSP video and sound checked.' if guide.quiet() else 'RTSP video and sound checked.')

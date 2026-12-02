@@ -42,7 +42,7 @@ def finish_installation(args,state):
     from setup_flow import setup
     guide.note('\nRecommended settings: 2K for RTSP and SD, plain MP4, HEVC, 20 fps, Talk and\n'
                'ONVIF. A few minutes, with one or two restarts.')
-    if confirm(guide.PAD+'Set them now?'):
+    if confirm('Set them now?'):
         try:setup(argparse.Namespace(config_dir=getattr(args,'config_dir',None),camera=name,apply=True))
         except Stop as error:
             guide.note('✗ The recommended settings did not finish: '+str(error)+'\n'
@@ -68,8 +68,8 @@ def complete_streaming(args,state,stage):
     phase=load(state/'state.json').get('phase')
     if phase not in ('awaiting_playback','streaming_confirmation_prepared','normal_reboot_test_requested'):
         if not homekit_paired(state):
-            guide.action('Add the camera to Apple Home with its HomeKit code (Stream & Allow Recording).')
-            try:input(guide.PAD+'Press Enter once it is in Home. ')
+            guide.action('Add the camera in the Home app, with Stream & Allow Recording.')
+            try:input(guide.PAD+'Press Enter once it is in Home. ');guide.settle(extra=1,manual=True)
             except EOFError:raise Stop('Firmware is installed. Pair the camera in Apple Home, then resume this installation to finish streaming setup.') from None
         guide.status('Setting up RTSP and motion detection…')
         stage('trial','--execute',*(() if extended else ('--automated',)))
@@ -113,7 +113,7 @@ def details_hotkey(flag):
         from pathlib import Path
         if Path(flag).exists():Path(flag).unlink();shown='Details off.'
         else:Path(flag).touch();shown='Details on. Ctrl-T hides them.'
-        guide._end_status();sys.__stdout__.write(guide.PAD+guide._style('2',shown)+'\n');sys.__stdout__.flush()
+        guide.aside(shown)
     previous=signal.signal(signal.SIGINFO,toggle)
     quiet=subprocess.run(['stty','-kerninfo'],stdin=sys.stdin,capture_output=True).returncode==0
     def restore():

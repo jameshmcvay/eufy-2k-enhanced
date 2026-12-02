@@ -14,6 +14,8 @@ def camera_name(target, name=None):
     return label
 
 def confirm(question):
+    import guide
+    if guide.active() and not question.startswith(guide.PAD):question=guide.PAD+question
     try:answer=input(question+' [y/N] ')
     except EOFError:return False
     return answer.strip().lower() in ('y','yes')

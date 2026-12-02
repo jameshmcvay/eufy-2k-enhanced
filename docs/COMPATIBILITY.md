@@ -9,7 +9,8 @@ evidence of compatibility.
 
 | Capability | Current evidence | Limit |
 | --- | --- | --- |
-| Initial installation | Owner-operated fixed-camera installation passed image, identity, sensor and partition readback checks | Revised streamlined installer flow still needs fresh hardware acceptance |
+| Initial installation | Two owner-run installations on the fixed camera from stock 2.3.2.6 (after `eufyctl uninstall`), the second with the guided installer, passed image, identity, sensor and partition readback checks | Pan/Tilt has not been installed from stock 2.3.2.6; stopping and resuming an installation is untested on hardware |
+| Start-up | Every boot is health-checked; a failed start falls back to stock streaming | Eufy's program occasionally crashes within a minute of starting, mostly in evening bursts; the cause is unknown and the camera stays on stock streaming until `profile CAMERA retry --apply` |
 | SSH updates | Owner-operated updates passed on both models | Interrupted flash and cold-power recovery are not established |
 | HomeKit and RTSP together | Both models have owner-confirmed live video/audio and playable Home recordings | Multiple-client and longer endurance coverage remains incomplete |
 | 1296p detail profile | Runtime HomeKit encoder configuration and owner playback passed on both models; fixed-camera confirmation followed a normal reboot | Downloaded HSV clip dimensions and correct capability negotiation remain unverified |
@@ -36,8 +37,8 @@ not been tried.
 
 ## Remaining release work
 
-- Validate the default installer UX, interruption/resume and delayed-network
-  behavior on hardware, including actual Keychain permission/reuse/forgetting.
+- Validate installer interruption/resume and delayed-network behavior on
+  hardware, including Keychain permission, reuse and forgetting.
 - Fixed-camera RTSP timing persistence, fallback and recovery have passed;
   occasional longer frame intervals remain. Validate Home live/HSV alignment,
   longer-run drift and equivalent Pan/Tilt behavior.

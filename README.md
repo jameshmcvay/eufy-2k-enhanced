@@ -4,7 +4,7 @@ Custom firmware for the Eufy Indoor Cam 2K, and a Mac command-line tool that
 installs and runs it. Everything happens on the camera: there is no bridge
 box and no server to keep running.
 
-**Release `v1.3-talk`, 29 November 2026.** Built on Eufy's 2.3.2.6 firmware
+**Release `v1.4.1-installer`, 2 December 2026.** Built on Eufy's 2.3.2.6 firmware
 and tested on one camera of each model below. This is not an official Eufy
 product or an ONVIF-certified camera.
 
@@ -139,6 +139,10 @@ between confirmed boots.
 
 ## Current limits
 
+- **An occasional crash just after start-up.** Now and then Eufy's program
+  stops within a minute of starting, mostly in evening bursts. The camera then
+  falls back to stock streaming until `./eufyctl profile camera retry --apply`.
+  The cause has not been found; see the [roadmap](docs/ROADMAP.md).
 - **Talk is new.** It has not been measured beside RTSP and SD recording,
   and chimes, echo and Home's Mute and Volume are untested.
 - **Frame pacing is close, not perfect.** At 20 fps expect about one missing
