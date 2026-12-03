@@ -92,7 +92,7 @@ the fallback to stock streaming is not a full firmware recovery.
 [Read the installation and recovery guide before flashing.](installer/README.md)
 Add `--validate` for longer decoding checks and guided checks in Home.
 
-## Everyday commands
+## Commands
 
 ```sh
 ./eufyctl list
