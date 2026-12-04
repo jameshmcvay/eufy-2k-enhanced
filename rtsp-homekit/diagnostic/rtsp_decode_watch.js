@@ -3,6 +3,8 @@
 //
 // Usage: printf '%s' "$URL" | node rtsp_decode_watch.js SECONDS
 // The URL is read from stdin so credentials never appear in the process list.
+// Counting starts WARMUP_MS after the first frame, to leave out the burst of
+// frames FFmpeg buffered while probing the stream.
 // Prints one JSON object per line; the last has event "finished". Nothing is
 // saved: FFmpeg decodes every frame and writes only per-frame checksums to a
 // pipe, which this script counts. Player stderr, the URL and credentials are
@@ -19,7 +21,10 @@ if (!Number.isInteger(seconds) || seconds < 1 || seconds > 3600) {
   process.exit(2);
 }
 const expectedFps = Number(process.env.EUFY_EXPECTED_FPS || 25);
-const CONNECT_TIMEOUT_MS = 20000;
+const CONNECT_TIMEOUT_MS = 10000;
+// FFmpeg releases the packets it read while probing the stream in one burst.
+// Counting starts this long after the first frame so the burst is excluded.
+const WARMUP_MS = 3000;
 
 function emit(row) { process.stdout.write(JSON.stringify(row) + '\n'); }
 
@@ -42,15 +47,15 @@ function run(url) {
 
   const ffmpeg = spawn('ffmpeg', [
     '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'info',
-    '-rtsp_transport', 'tcp', '-i', url,
+    '-rtsp_transport', 'tcp', '-analyzeduration', '1000000', '-probesize', '1000000', '-i', url,
     '-map', '0:v:0', '-map', '0:a:0?',
     '-flush_packets', '1', '-f', 'framecrc', '-',
   ], { stdio: ['ignore', 'pipe', 'pipe'] });
 
   const info = { video_codec: null, video_width: null, video_height: null, audio_codec: null, audio_rate: null };
   const tb = {};
-  let videoFrames = 0, audioFrames = 0, decodeErrors = 0;
-  let firstFrameAt = null, stopAt = null, finished = false, timer = null;
+  let videoFrames = 0, audioFrames = 0, decodeErrors = 0, warmupFrames = 0;
+  let firstFrameAt = null, startAt = null, stopAt = null, finished = false, timer = null;
   const videoPts = [];
 
   let errBuf = '';
@@ -91,12 +96,15 @@ function run(url) {
       if (f[0] === '0') {
         if (firstFrameAt === null) {
           firstFrameAt = Date.now();
-          stopAt = firstFrameAt + seconds * 1000;
+          startAt = firstFrameAt + WARMUP_MS;
+          stopAt = startAt + seconds * 1000;
           emit({ event: 'first-frame' });
-          timer = setTimeout(stop, seconds * 1000 + 50);
+          timer = setTimeout(stop, WARMUP_MS + seconds * 1000 + 50);
         }
-        if (Date.now() <= stopAt) { videoFrames += 1; videoPts.push(Number(f[1])); }
-      } else if (f[0] === '1' && firstFrameAt !== null && Date.now() <= stopAt) {
+        const now = Date.now();
+        if (now < startAt) warmupFrames += 1;
+        else if (now <= stopAt) { videoFrames += 1; videoPts.push(Number(f[1])); }
+      } else if (f[0] === '1' && startAt !== null && Date.now() >= startAt && Date.now() <= stopAt) {
         audioFrames += 1;
       }
     }
@@ -108,7 +116,7 @@ function run(url) {
     if (finished) return;
     finished = true;
     clearTimeout(connectTimer); if (timer) clearTimeout(timer);
-    const elapsed = firstFrameAt === null ? 0 : Math.max(seconds, (Math.min(Date.now(), stopAt) - firstFrameAt) / 1000);
+    const elapsed = startAt === null || Date.now() < startAt ? 0 : (Math.min(Date.now(), stopAt) - startAt) / 1000;
     ffmpeg.kill('SIGINT');
     setTimeout(() => ffmpeg.kill('SIGKILL'), 3000).unref();
     report(typeof reason === 'string' ? reason : null, elapsed);
@@ -142,7 +150,7 @@ function run(url) {
       event: 'finished', passed, reason: passed ? null : (reason || 'decode-check-failed'),
       video_codec: info.video_codec, video_width: info.video_width, video_height: info.video_height,
       video_frames: videoFrames, audio_codec: info.audio_codec, audio_rate: info.audio_rate,
-      audio_frames: audioFrames, decode_errors: decodeErrors,
+      audio_frames: audioFrames, decode_errors: decodeErrors, warmup_frames_excluded: warmupFrames,
       elapsed_seconds: Number(elapsed.toFixed(3)), frame_timing: frameTiming,
     });
     process.exitCode = passed ? 0 : 1;
