@@ -163,7 +163,7 @@ def download(url, dest, expected, size=None):
         return dest
     u = urllib.parse.urlsplit(url)
     require(u.scheme == 'https' and u.hostname in {'cdn-eu-public.eufylife.com','ziglang.org',
-            'matt.ucc.asn.au','dropbear.nl','raw.githubusercontent.com'} and not u.username and not u.password, 'Unapproved download origin.')
+            'matt.ucc.asn.au','dropbear.nl','raw.githubusercontent.com','chrony-project.org'} and not u.username and not u.password, 'Unapproved download origin.')
     temp = dest.with_suffix(dest.suffix + '.part')
     require(not temp.exists(), 'An incomplete download exists; inspect/remove the .part file and retry.')
     limit = size if size is not None else 128 * 1024 * 1024
