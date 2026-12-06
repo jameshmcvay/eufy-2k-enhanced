@@ -122,6 +122,7 @@ need no cloud login. Use `--account NAME` for separate login profiles.
 ./eufyctl profile camera
 ./eufyctl recording camera
 ./eufyctl updater camera
+./eufyctl cloud camera
 ./eufyctl network camera
 ```
 
@@ -159,12 +160,22 @@ settings take effect after a normal reboot. Inspect the plan before applying.
 ./eufyctl quality camera balanced --apply   # HomeKit 1920×1080
 ./eufyctl motion camera enable --apply
 ./eufyctl updater camera disable --apply
+./eufyctl cloud camera disable --apply
 ./eufyctl reboot camera --apply
 ```
 
 The two quality commands above are alternatives. RTSP/SD stays 1080p at about
-1 Mbps in both. The toolkit does not claim that disabling the updater blocks
-other Eufy internet traffic.
+1 Mbps in both.
+
+Disabling the updater only stops Eufy's firmware updates, and installation
+already does that. `cloud camera disable` stops the rest of Eufy's cloud
+traffic. It answers the Eufy server names built into Eufy's programs with the
+camera's own address, so each request fails at once. Apple Home, RTSP, SD
+recording, ONVIF and time keep working, but the Eufy app loses the camera.
+Pair the camera with Home through the Eufy app before you disable the cloud.
+Anything the camera reaches by address is not covered, so block the camera at
+your router too if it must stay off the internet (see the
+[README](../README.md#keeping-eufys-cloud-out)).
 
 RTSP also has `enable`, `disable`, `rotate` and `recover` actions. New passwords
 can be read with `--password-stdin`; they are never accepted as command-line

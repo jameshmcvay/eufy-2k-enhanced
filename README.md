@@ -41,7 +41,7 @@ From your Mac:
 
 - **One command for everything.** `eufyctl` installs the firmware and sets
   the RTSP login, motion detection, resolution, picture quality, codec,
-  timestamp overlay, Talk and Eufy's updater, over key-only SSH.
+  timestamp overlay, Talk, Eufy's updater and its cloud, over key-only SSH.
 - **Updates over Wi-Fi** once installed, with no SYNC button and no Eufy
   login.
 - **A start-up that looks after itself.** Every boot is health-checked, a
@@ -109,6 +109,7 @@ Add `--validate` for longer decoding checks and guided checks in Home.
 ./eufyctl codec camera
 ./eufyctl motion camera
 ./eufyctl onvif camera
+./eufyctl cloud camera disable --apply                    # stop Eufy's cloud lookups
 ./eufyctl update camera
 ./eufyctl reboot camera --apply
 ```
@@ -137,6 +138,32 @@ a Wi-Fi outage used up the automatic retries, the camera tries again by
 itself once it has been up for 11 minutes with a Wi-Fi link, at most twice
 between confirmed boots.
 
+## Keeping Eufy's cloud out
+
+Once installed, the camera ignores Eufy's firmware updates, so Eufy can't
+replace this firmware. The rest of Eufy's cloud traffic carries on until you
+turn it off:
+
+```sh
+./eufyctl cloud camera disable --apply
+./eufyctl reboot camera --apply
+```
+
+This points the Eufy server names built into Eufy's programs back at the
+camera itself, so every request to them fails straight away. Apple Home,
+RTSP, SD recording, ONVIF and the clock keep working; both test cameras run
+this way. The Eufy app works through those servers, so expect it to lose the
+camera. If you add the camera to Home through the Eufy app, do that before
+turning the cloud off, because Eufy's program won't take the HomeKit code
+until its cloud has approved the camera. `./eufyctl cloud camera enable
+--apply` turns it back on.
+
+It isn't a firewall: anything the camera reaches by IP address still gets
+out. To keep a camera off the internet entirely, block it at your router as
+well. The tested rule allows NTP, and DNS to 8.8.8.8 and 8.8.4.4, which
+Eufy's program asks first. It rejects everything else rather than dropping
+it, because dropped requests slow start-up.
+
 ## Current limits
 
 - **An occasional crash just after start-up.** Now and then Eufy's program
@@ -149,8 +176,9 @@ between confirmed boots.
   frame an hour, and on the fixed camera a rare skip of up to two seconds.
 - **HomeKit recording needs the camera's motion detection on,** and Apple
   Home must allow recording for the current home or away mode.
-- **No permanent internet isolation yet.** Timed trials and local clock
-  tools exist; blocking the camera for good waits on recovery tests.
+- **Blocking the internet is your router's job.** `eufyctl cloud` stops
+  Eufy's own lookups, but the camera can't yet cut itself off from the
+  internet. See [Keeping Eufy's cloud out](#keeping-eufys-cloud-out).
 - **No proven USB recovery.** The OTG route did not work on the tested
   units. Keep the private installation folder and its SSH key.
 - Pan and tilt control from Home, Matter and other camera families are

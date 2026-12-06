@@ -40,8 +40,10 @@ what has been tested and how.
 
 ## Later
 
-- Keeping the camera off the internet for good. Timed trials work; permanent
-  blocking waits on clock and recovery tests.
+- Letting the camera block the internet itself. Today `eufyctl cloud` stops
+  Eufy's own lookups and a router rule does the rest. Timed trials of
+  camera-side blocking work; making it permanent waits on clock and recovery
+  tests.
 - Removing what is left of the vendor recorder while plain MP4 runs: its
   100-second retry and its pre-recording cache.
 - Native HomeKit HEVC.
