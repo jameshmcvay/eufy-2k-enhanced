@@ -393,6 +393,9 @@ def dispatch(a):
         if a.command=='talk':
             from talk import configure
             return configure(t,a.action,ssh,apply=a.apply)
+        if a.command=='pairing':
+            from pairing import configure
+            return configure(t,a.action,ssh,apply=a.apply)
         if a.command=='recording':
             from recording_status import configure
             return configure(t,a.action,ssh,a.apply,retention=getattr(a,'retention',None),clips=getattr(a,'clips',None))

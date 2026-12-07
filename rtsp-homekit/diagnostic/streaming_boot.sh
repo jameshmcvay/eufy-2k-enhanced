@@ -11,7 +11,7 @@ runtime=/tmp/eufy-streaming
 mode=${1:-status}
 stock_main=/system/bin/home_security
 stock_push=/system/bin/pushMuxer
-# Interrupted boots retry within a bound; recorded refusals stay latched.
+# Interrupted boots and start-up crashes retry within a bound; other refusals stay latched.
 boot_retry() {
     if test -x "$package/boot-retry.sh" && test ! -L "$package/boot-retry.sh"; then
         "$package/boot-retry.sh" "$@" || :
@@ -159,6 +159,13 @@ prepare)
     # capture/recording markers. Later select still refuses a failed choice.
     if test -x "$package/tuning-profile.sh" && test ! -L "$package/tuning-profile.sh"; then
         "$package/tuning-profile.sh" choose >/dev/null || :
+    fi
+    # Not paired with Home, the vendor program runs outside its HomeKit mode.
+    # Stock for this boot, decided before any request is consumed or pending
+    # marker written, so the profile returns on the first boot after Home has paired.
+    if test -x "$package/boot-retry.sh" && test ! -L "$package/boot-retry.sh" && "$package/boot-retry.sh" unpaired; then
+        echo homekit-unpaired > "$runtime/status"
+        exit 0
     fi
     # steady20-v1 selects these; ordinary boots leave them empty.
     audio_cursor=; rtsp_gop=; recorder_timing=; jpeg_source2=; buffers=
@@ -361,12 +368,21 @@ main)
         rm -f "$runtime/prepared"
     fi
     (boot_retry rearm) </dev/null >/dev/null 2>&1 &
+    (boot_retry paired) </dev/null >/dev/null 2>&1 &
     # Updater policy survives streaming fallback. Never silently launch an
     # unguarded main process when the owner has disabled updates.
     if test -f /data/eufy-control/updater-disabled; then
         "$package/streaming-launch" launch-stock && exit 0
         echo updater-guard-refused > "$runtime/status"
         exit 1
+    fi
+    # Direct pairing is applied by the launcher, on stock streaming too. If the
+    # launcher refuses before the vendor program runs, start it without.
+    if test -e "$state/homekit-pairing" || test -L "$state/homekit-pairing"; then
+        code=0
+        "$package/streaming-launch" launch-stock || code=$?
+        test "$code" != 0 || exit 0
+        case "$code" in 1|3) ;; *) exit 1;; esac
     fi
     exec "$stock_main"
     ;;

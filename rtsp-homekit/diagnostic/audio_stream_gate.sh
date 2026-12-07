@@ -128,7 +128,11 @@ recover_startup() (
  # reboot a confirmed running profile.
  test "${fresh_main_exit:-0}" = 1 && test "$1" -gt 0 || exit 0
  test -f "$runtime/recording-persistent" && test ! -L "$runtime/recording-persistent" || exit 0
+ # A vendor program that ran and died is a crash, which boot-retry.sh retries
+ # within its own bound; a return before it ran is refused as before.
+ kind=crash-
  if ! native_exit_receipt "$1" 300000 >/dev/null; then
+  kind=
   test "${fresh_pre_main_exit:-0}" = 1 || exit 0
   # Without an admission marker or a supervised-main receipt the vendor
   # program never ran, so nothing has started Wi-Fi or the watchdog.
@@ -187,7 +191,7 @@ recover_startup() (
  printf 'writer-released\n' > "$recovery_dir/state"
  # This reboot is a chosen fallback, not an interruption to retry.
  if test -x "$package/boot-retry.sh" && test ! -L "$package/boot-retry.sh"; then
-  "$package/boot-retry.sh" verdict "$recovery-recovery" || :
+  "$package/boot-retry.sh" verdict "$recovery-${kind}recovery" || :
  fi
  sync
  reboot

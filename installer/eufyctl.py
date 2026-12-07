@@ -95,6 +95,10 @@ def main():
     talk=sub.add_parser('talk',help='Inspect or save the HomeKit Talk setting')
     talk.add_argument('camera');talk.add_argument('action',nargs='?',default='status',choices=['status','on','off'])
     talk.add_argument('--apply',action='store_true',help='Save the Talk setting for the next normal reboot')
+    pairing=sub.add_parser('pairing',help='Inspect or save how Home pairs: through the Eufy app, or directly',
+                           epilog='direct lets Home pair with the code on the camera while it is bound to a Eufy account; the Eufy app is not needed.')
+    pairing.add_argument('camera');pairing.add_argument('action',nargs='?',default='status',choices=['status','direct','eufy'])
+    pairing.add_argument('--apply',action='store_true',help='Save the pairing setting for the next normal reboot')
     onvif=sub.add_parser('onvif',help='Inspect, trial, enable or disable optional ONVIF')
     onvif.add_argument('camera');onvif.add_argument('action',nargs='?',default='status',choices=['status','prepare','trial','enable','disable','refresh'])
     onvif.add_argument('--apply',action='store_true');onvif.add_argument('--seconds',type=int,default=300)
@@ -140,7 +144,7 @@ def main():
         q.add_argument('camera');q.add_argument('action',choices=choices,nargs='?',default='status')
         q.add_argument('--apply',action='store_true',help='Execute the displayed configuration change')
         if name=='network':q.add_argument('--seconds',type=int,help='Automatic rollback: live trial 60..600 seconds (default 180); boot trial 180..600 (default 600, including startup)')
-    readable_status=('rtsp','motion','osd','talk','resolution','quality','network','updater','cloud','recording','timing','clock','profile')
+    readable_status=('rtsp','motion','osd','talk','pairing','resolution','quality','network','updater','cloud','recording','timing','clock','profile')
     for name in readable_status:
         sub.choices[name].add_argument('--json',action='store_true',help='Print structured status output')
     a=p.parse_args()
@@ -204,7 +208,7 @@ def main():
     elif a.command=='check' and not a.json:
         from display import render
         print(render('check',dict(result,camera=a.camera)))
-    elif a.command in ('quality','motion','osd','talk','resolution','onvif') and a.action not in ('status','refresh') and not a.json and isinstance(result,dict):
+    elif a.command in ('quality','motion','osd','talk','pairing','resolution','onvif') and a.action not in ('status','refresh') and not a.json and isinstance(result,dict):
         from display import render
         print(render(a.command+'-change',dict(result,camera=a.camera,action=a.action,apply=a.apply)))
     elif a.command=='onvif' and a.action=='refresh' and not a.json:

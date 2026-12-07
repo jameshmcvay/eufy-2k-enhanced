@@ -225,7 +225,10 @@ codec setting. Without the prerequisites, the command explains what is missing.
 Saving leaves current streams running until the requested normal reboot.
 
 Use `profile camera off --apply`, then reboot, to disable this tuning bundle;
-that does not reset the separate codec, recording or quality choices. After a
+that does not reset the separate codec, recording or quality choices. A
+start-up in which Eufy's program crashes is retried automatically, at most
+twice in a row, then again from the fallback after about 26 stable minutes,
+at most twice between confirmed boots. After a
 failed startup, `profile camera retry --apply` explicitly authorizes another
 attempt when status reports that retry is available. It preserves unrelated
 failure markers. Normal boot, automatic fallback and explicit retry have passed

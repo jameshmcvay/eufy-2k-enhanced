@@ -89,6 +89,17 @@ def render(command,result):
         if result.get('trial_armed'):lines.append('A one-boot Talk trial is armed for the next start-up.')
         if not result.get('saved_matches_runtime'):lines.append('Saved and running settings differ; a normal reboot applies the saved setting.')
         return '\n'.join(lines)
+    if command=='pairing':
+        names={'direct':'Direct: Home pairs with the code on the camera','eufy':"Through the Eufy app (Eufy's own check)",
+               'invalid':"Unreadable, so Eufy's own check applies; set it to direct or eufy again"}
+        lines=[result['camera']+' — pairing with Home']
+        if not result.get('supported'):lines.append('This firmware has no pairing setting; update the camera to use it.')
+        lines.append('Saved: '+names[result['saved']])
+        now=result.get('running')
+        lines.append('Running: '+(names[now['mode']] if now else 'unknown'))
+        if now:lines.append('Camera: '+now['bound']+("; the Eufy app's HomeKit window is open" if now.get('eufy_window_open') else ''))
+        if not result.get('saved_matches_runtime'):lines.append('Saved and running settings differ; a normal reboot applies the saved setting.')
+        return '\n'.join(lines)
     if command=='recording':
         labels={'native':'Native Eufy recording','plain':'MP4 (unencrypted)',
                 'native-and-plain':'Native Eufy recording + MP4'}
@@ -360,6 +371,20 @@ def render(command,result):
             return (f'HomeKit Talk saved as {state} and read back. It takes effect after: ./eufyctl reboot {cam} --apply\n'
                     'Home is told about the change at that start-up; reopen the Home app if Talk does not '+('appear.' if state=='on' else 'go.'))
         return f'Turn HomeKit Talk {state} from the next reboot. Add --apply to save.'
+    if command=='pairing-change':
+        cam=result['camera'];direct=result['pairing']=='direct'
+        label='direct' if direct else 'through the Eufy app'
+        if result.get('already_saved'):
+            if result.get('reboot_required'):
+                return f'Pairing with Home is saved as {label}, but the camera still runs the other mode. It takes effect after: ./eufyctl reboot {cam} --apply'
+            if result.get('runtime_verified') is False:
+                return f'Pairing with Home is saved as {label}. What the camera runs could not be read; check again with: ./eufyctl pairing {cam}'
+            return f'Pairing with Home is already saved as {label}, and running.'
+        if result.get('camera_changes'):
+            return (f'Pairing with Home saved as {label} and read back. It takes effect after: ./eufyctl reboot {cam} --apply'+
+                    ('\nA camera Home has already paired is not affected; this matters only when adding it to Home.' if direct else ''))
+        return (f'Let Home pair with the code on the camera, without the Eufy app, from the next reboot. Add --apply to save.' if direct
+                else "Restore Eufy's own check on pairing from the next reboot. Add --apply to save.")
     if command=='onvif-change':
         cam=result['camera'];action=result['action'];done=result.get('camera_changes')
         if action=='prepare':return f"ONVIF package built at {result['package']}. The camera was not contacted."

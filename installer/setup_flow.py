@@ -2,7 +2,7 @@
 
 RTSP timing first (one trial boot, then kept), then plain MP4, HEVC and the 20 fps
 profile, which need it; HomeKit 1080p with RTSP and SD at 2K and 2000 kbps; Talk;
-one restart; ONVIF once streaming is confirmed; a closing RTSP check. Each step is
+Eufy's cloud off once Home has paired the camera; one restart; ONVIF once streaming is confirmed; a closing RTSP check. Each step is
 the ordinary eufyctl command, with its own checks, and is skipped when already set.
 """
 import json
@@ -76,7 +76,26 @@ def wanted(config_dir, camera):
         '2k': len(encoder) == 4 and encoder[0] == 2304 and encoder[3] == 2000,
         'talk': talk.get('saved') == 'on',
         'onvif': status['onvif'].get('persistent') is True,
+        # An image without the setting has nothing to change.
+        'cloud': status.get('cloud_version') != '1' or status.get('cloud_disabled') == 'yes',
     }
+
+
+def home_paired(config_dir, camera):
+    """Whether Home has paired the camera (bind type bit 1), or None when unreadable."""
+    result = cli(config_dir, 'pairing', camera, 'status', '--json')
+    if result.returncode != 0:
+        return None
+    bind = (json.loads(result.stdout).get('running') or {}).get('bind_type')
+    return None if bind is None else bool(bind & 2)
+
+
+def cloud_held(paired, camera):
+    if paired is None:
+        return ("Eufy's cloud left on: could not read whether the camera is paired with Home.\n"
+                '  Once it is, turn the cloud off with ./eufyctl cloud ' + camera + ' disable --apply')
+    return ("Eufy's cloud left on: the camera is not paired with Home yet, and pairing through\n"
+            '  the Eufy app needs it. Once paired, run ./eufyctl setup ' + camera + ' --apply again.')
 
 
 STEPS = [
@@ -87,6 +106,7 @@ STEPS = [
     ('balanced', 'HomeKit at 1080p', ('quality', '{camera}', 'balanced')),
     ('2k', 'RTSP and SD at 2K (2304×1296), 2000 kbps', ('resolution', '{camera}', '2k', '--bitrate', '2000')),
     ('talk', 'Talk in the Home app', ('talk', '{camera}', 'on')),
+    ('cloud', "Eufy's cloud lookups off", ('cloud', '{camera}', 'disable')),
 ]
 
 
@@ -106,18 +126,36 @@ def restart(config_dir, camera, why):
 def setup(args):
     config_dir, camera = getattr(args, 'config_dir', None), args.camera
     have = wanted(config_dir, camera)
+    paired = home_paired(config_dir, camera)
+    held = None
+    if not have['cloud'] and not paired:
+        # Turning the cloud off first would stop the Eufy app from pairing the camera with Home.
+        have['cloud'], held = True, cloud_held(paired, camera)
+    # An unpaired camera runs Eufy's own streaming, so the profile's steps cannot confirm.
+    require(paired is not False or all(have[key] for key in have if key not in ('cloud', 'trial')),
+            'This camera is not paired with Home yet, and the recommended settings need it.\n'
+            '  Add it in the Home app first, through the Eufy app or with direct pairing\n'
+            '  (./eufyctl pairing ' + camera + ' direct --apply, and the reboot it asks for, then\n'
+            '  add it in Home with the code on the camera). Then run ./eufyctl setup ' + camera + ' --apply\n'
+            '  again. Nothing was changed.')
     todo = ['RTSP timing kept for every start'] if not have['timing'] else []
     todo += [label for key, label, _ in STEPS if not have[key]]
     todo += ['ONVIF for recorder apps'] if not have['onvif'] else []
     if not todo:
         guide.done('Everything recommended is already set.')
-        return
-    if not (guide.active() and args.apply):
-        # The installer has already said what these are.
-        guide.note('Recommended settings for ' + camera + ':\n' + '\n'.join('  · ' + t for t in todo))
-    if not args.apply:
-        guide.note('\nAdd --apply to set them. It takes a few minutes and restarts the camera once or twice.')
-        return
+    else:
+        if not (guide.active() and args.apply):
+            # The installer has already said what these are.
+            guide.note('Recommended settings for ' + camera + ':\n' + '\n'.join('  · ' + t for t in todo))
+        if args.apply:
+            finish(config_dir, camera, have)
+        else:
+            guide.note('\nAdd --apply to set them. It takes a few minutes and restarts the camera once or twice.')
+    if held:
+        guide.note(held)
+
+
+def finish(config_dir, camera, have):
     if not have['timing']:
         if not have['trial']:
             apply(config_dir, camera, ('timing', '{camera}', 'rtsp'), 'RTSP timing trial saved for the next start')

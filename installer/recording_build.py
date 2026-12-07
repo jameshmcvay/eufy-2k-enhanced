@@ -52,6 +52,7 @@ def install(package,zig,compiler,headers,codec,*,stock,work):
     (package/'audio-stream-version').write_text('3\n');(package/'audio-stream-version').chmod(0o644)
     (package/'talk-version').write_text('1\n');(package/'talk-version').chmod(0o644)
     (package/'resolution-version').write_text('1\n');(package/'resolution-version').chmod(0o644)
+    (package/'pairing-version').write_text('1\n');(package/'pairing-version').chmod(0o644)
 
 
 def build_recorder_and_codecs(package,zig,compiler,headers):

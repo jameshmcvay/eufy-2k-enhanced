@@ -55,6 +55,11 @@ static const struct patch_word *profile_words=detail_words;
 #else
 #define HAP_REFRESH_NWORDS 0
 #endif
+#ifdef PAIRING_HEADER
+#include PAIRING_HEADER
+#else
+#define PAIRING_NWORDS 0
+#endif
 #ifndef PTRACE_O_EXITKILL
 #define PTRACE_O_EXITKILL 0x00100000
 #endif
@@ -226,7 +231,7 @@ static int homekit_native_requested;
 #endif
 #endif
 static int launch(int streaming,int timing) {
-    struct patch_word selected[NWORDS+33+HAP_REFRESH_NWORDS+JPEG_NATIVE_NWORDS]; unsigned count=0;
+    struct patch_word selected[NWORDS+33+HAP_REFRESH_NWORDS+JPEG_NATIVE_NWORDS+PAIRING_NWORDS]; unsigned count=0;
     if (streaming) for (unsigned i=0;i<NWORDS;i++) selected[count++]=profile_words[i];
 #ifdef JPEG_NATIVE_HEADER
     if(jpeg_native_requested){
@@ -238,6 +243,10 @@ static int launch(int streaming,int timing) {
     int refresh=hap_refresh_requested();
     if(refresh<0)return 3;
     if(refresh)for(unsigned i=0;i<HAP_REFRESH_NWORDS;i++) selected[count++]=hap_refresh_words[i];
+#endif
+#ifdef PAIRING_HEADER
+    /* A convenience, not a policy: an unreadable setting leaves the vendor's check in place. */
+    if(pairing_requested()>0)for(unsigned i=0;i<PAIRING_NWORDS;i++) selected[count++]=pairing_words[i];
 #endif
 #ifdef UPDATE_GUARD_HEADER
     struct stat st;

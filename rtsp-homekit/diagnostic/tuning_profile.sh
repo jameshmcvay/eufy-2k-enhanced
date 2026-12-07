@@ -116,6 +116,11 @@ choose|driver)
    record_choice fallback previous-unconfirmed-boot; echo stock; exit 0
   fi
  done
+ # Not paired with Home: stock for this boot, and no pending marker, so the
+ # profile returns on the first boot after Home has paired.
+ if test -x "$package/boot-retry.sh" && test ! -L "$package/boot-retry.sh" && "$package/boot-retry.sh" unpaired; then
+  record_choice fallback homekit-unpaired; echo stock; exit 0
+ fi
  for name in .recording-config-lock; do
   test ! -e "$state/$name" && test ! -L "$state/$name" || exit 1
  done

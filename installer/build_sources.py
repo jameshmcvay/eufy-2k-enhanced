@@ -6,10 +6,10 @@ from common import ROOT, require
 # Explicit inputs keep unrelated docs/CLI edits from forcing a firmware rebuild.
 INPUTS = (
     'installer/build.py', 'installer/build_sources.py', 'installer/common.py',
-    'installer/update_policy.py', 'installer/shell_strip.py', 'installer/cloud_policy.py', 'installer/vendor_log.py', 'installer/rtsp_auth_policy.py', 'installer/homekit_refresh.py', 'installer/clock_build.py', 'installer/fdk_headers.py',
+    'installer/update_policy.py', 'installer/shell_strip.py', 'installer/cloud_policy.py', 'installer/vendor_log.py', 'installer/rtsp_auth_policy.py', 'installer/homekit_refresh.py', 'installer/clock_build.py', 'installer/fdk_headers.py', 'installer/pairing.py',
     *('installer/assets/'+name for name in (
         'onvif_boot.sh', 'localoptions.h', 'start-ssh.sh', 'updater_guard.h',
-        'homekit_refresh.h', 'local_network.sh', 'owner_updater.sh', 'owner_cloud.sh', 'pushMuxer', 'rtsp-watch.sh', 'time_probe.c', 'local_clock.sh', 'clock_child.c')),
+        'homekit_refresh.h', 'homekit_pairing_words.h', 'local_network.sh', 'owner_updater.sh', 'owner_cloud.sh', 'pushMuxer', 'rtsp-watch.sh', 'time_probe.c', 'local_clock.sh', 'clock_child.c')),
     *('rtsp-homekit/diagnostic/'+name for name in (
         'streaming_profile.py', 'jpeg_native.py', 'audio_driver_policy.py', 'audio_driver_boot.sh',
         'live_patch.c', 'sensor_fps_gateway.h',

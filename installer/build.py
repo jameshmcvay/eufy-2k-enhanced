@@ -219,6 +219,9 @@ def build(state):
     from homekit_refresh import validate as validate_hap_refresh
     validate_hap_refresh((tree/'bin/home_security').read_bytes())
     compiler+=['-DHAP_REFRESH_HEADER="homekit_refresh.h"']
+    from pairing import validate as validate_pairing
+    validate_pairing((tree/'bin/home_security').read_bytes())
+    compiler+=['-DPAIRING_HEADER="homekit_pairing_words.h"']
     compiler+=['-DAUDIO_STREAM_MODULE_PATH="/system/streaming-v1/audio-dispatch48.so"']
     from build_home_sender_owned import build as build_owned
     owned_report=build_owned(zig,out/'home-owned-sender',tree/'bin/home_security',unlocked_readiness=True)

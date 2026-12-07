@@ -10,8 +10,8 @@ evidence of compatibility.
 | Capability | Current evidence | Limit |
 | --- | --- | --- |
 | Initial installation | Two owner-run installations on the fixed camera from stock 2.3.2.6 (after `eufyctl uninstall`), the second with the guided installer, passed image, identity, sensor and partition readback checks | Pan/Tilt has not been installed from stock 2.3.2.6; stopping and resuming an installation is untested on hardware |
-| Start-up | Every boot is health-checked; a failed start falls back to stock streaming | Eufy's program occasionally crashes within a minute of starting, mostly in evening bursts; the cause is unknown and the camera stays on stock streaming until `profile CAMERA retry --apply` |
 | SSH updates | Owner-operated updates passed on both models | Interrupted flash and cold-power recovery are not established |
+| Start-up | Every boot is health-checked. On Pan/Tilt a crashed start-up went back to the profile by itself twice in a row; on Fixed, three forced crashes latched the fallback and the camera returned to the profile by itself 26 minutes later | Eufy's program sometimes crashes 35 to 47 s into start-up, mostly in the evening with people moving in view: 18 of about 130 evening boots, none of about 120 overnight. Cause not found |
 | HomeKit and RTSP together | Both models have owner-confirmed live video/audio and playable Home recordings | Multiple-client and longer endurance coverage remains incomplete |
 | 1296p detail profile | Runtime HomeKit encoder configuration and owner playback passed on both models; fixed-camera confirmation followed a normal reboot | Downloaded HSV clip dimensions and correct capability negotiation remain unverified |
 | RTSP decoding | Fixed has a ten-minute two-client HEVC/48 kHz pass at 1080p20, with measured video intervals within 50±2 ms | Original intermittent client-startup failure and sustained continuity remain open; 25 fps gaps are not resolved |
@@ -19,13 +19,15 @@ evidence of compatibility.
 | SD recording coexistence | Shares the RTSP video encoder; earlier card-removal checks retained streaming | Current-image SD-absent startup and extended storage testing remain |
 | Optional plain MP4 / shared 48 kHz audio | Both models run HEVC, plain MP4 and 48 kHz audio every day; in one watch (34 hours on the fixed camera, 25 on Pan/Tilt) they saved 776 motion clips, none empty. Clips download with `eufyctl footage` and play as ordinary MP4 | Lip sync has not been measured |
 | HomeKit Talk | Both models played Home's voice through the speaker at 24 kHz, and one also at 16 kHz, with no decoder errors; the delay was judged at under a second | Not measured beside RTSP and SD recording; chimes, echo and Home's Mute and Volume are untested |
+| Pairing with Home without the Eufy app | Off by default. With `eufyctl pairing CAMERA direct` the fixed camera starts with Eufy's check removed, on the profile and on stock streaming, and in emulation Eufy's program then reads only its stored pairings | No camera has been removed from Home and paired again with it. The start-up an unpaired camera takes, and its return to the profile after pairing, pass in fixtures only. Removing a camera from Home deletes its HomeKit Secure Video recordings |
 | Plain MP4 retention and full-filesystem recovery | Fixed-camera isolated filesystem tests passed real ENOSPC recovery, resumed HEVC/AAC48 decoding and oldest-file retention with active/unrelated files preserved | Synthetic footage only; physical card removal/reinsertion and equivalent Pan/Tilt validation remain |
-| Camera internet isolation | Bounded trials with automatic restoration are implemented | Permanent isolation is disabled pending clock and recovery validation |
+| Keeping Eufy's cloud out | Both cameras run with Eufy's updater blocked and `eufyctl cloud` making Eufy's own lookups fail at once, behind a router rule that allows NTP and DNS and rejects the rest; clocks set themselves on every boot. Bounded camera-side blocking trials restore themselves | The cloud setting is not a firewall: traffic by IP address needs the router rule. No guarded camera has been offered a real Eufy update; the refusal is proven in emulation. Permanent camera-side blocking waits on clock and recovery tests |
 | USB recovery | Research tools exist | The tested OTG route did not work; not a recovery guarantee |
 
 The balanced profile targets 1920×1080 at 25 fps and 2 Mbps for HomeKit. The detail
 profile targets 2304×1296 at 25 fps and approximately 2 Mbps. RTSP/SD targets
-1920×1080 at 25 fps and 1 Mbps in both modes. These are configuration targets,
+1920×1080 at 25 fps and 1 Mbps, or 2304×1296 at 1 to 2 Mbps with `eufyctl
+resolution`, which needs HomeKit at 1080p. These are configuration targets,
 not promises about decoded frame cadence, visual quality or Apple's stored clips.
 
 The optional `steady20` profile changes both video paths to 20 fps while retaining

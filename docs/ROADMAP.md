@@ -7,17 +7,13 @@ what has been tested and how.
 ## Known issue
 
 - Eufy's program occasionally crashes within a minute of starting, mostly in
-  bursts in the evening, at 1080p as well as 2K. The camera then falls back to
-  stock streaming until `./eufyctl profile CAMERA retry --apply`. The cause has
-  not been found. An automatic retry, delayed so that the camera recovers on
-  its own after a burst, is built and being tested.
+  bursts in the evening, at 1080p as well as 2K. Since v1.5 the camera
+  restarts into its profile by itself, up to twice in a row. After a third
+  crash it runs stock streaming for about 26 minutes and then tries again, so
+  it recovers on its own after a burst. The cause has not been found.
 
 ## Next
 
-- Pairing with Apple Home without the Eufy app or its cloud. Eufy's program
-  will not take the HomeKit code until its cloud has marked the camera, so a
-  camera kept off Eufy's servers cannot be added to Home. Setting that mark at
-  start-up worked in a live test.
 - Faster, steadier live view in Home. While HomeKit Secure Video records,
   Eufy's program ignores Home's request for a key frame, so live view can wait
   up to 4 s to start or to recover from a freeze. Letting the request through
@@ -31,6 +27,10 @@ what has been tested and how.
 
 ## Still to test
 
+- Pairing with Home without the Eufy app (`eufyctl pairing CAMERA direct`,
+  new in v1.5): removing a camera from Home and adding it again with the
+  check removed. Removing a camera deletes its Home recordings, so it has
+  not been done yet.
 - Stopping an installation or update partway and resuming it, and a power cut
   during an update.
 - A first installation from stock 2.3.2.6 on the Pan & Tilt camera.

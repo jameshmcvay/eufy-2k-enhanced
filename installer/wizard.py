@@ -40,8 +40,8 @@ def finish_installation(args,state):
     from prompts import confirm
     import argparse
     from setup_flow import setup
-    guide.note('\nRecommended settings: 2K for RTSP and SD, plain MP4, HEVC, 20 fps, Talk and\n'
-               'ONVIF. A few minutes, with one or two restarts.')
+    guide.note('\nRecommended settings: 2K for RTSP and SD, plain MP4, HEVC, 20 fps, Talk, ONVIF\n'
+               "and Eufy's cloud off. A few minutes, with one or two restarts.")
     if confirm('Set them now?'):
         try:setup(argparse.Namespace(config_dir=getattr(args,'config_dir',None),camera=name,apply=True))
         except Stop as error:

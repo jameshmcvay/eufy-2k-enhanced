@@ -44,9 +44,11 @@ From your Mac:
   timestamp overlay, Talk, Eufy's updater and its cloud, over key-only SSH.
 - **Updates over Wi-Fi** once installed, with no SYNC button and no Eufy
   login.
-- **A start-up that looks after itself.** Every boot is health-checked, a
-  failed one falls back to stock streaming, and after a Wi-Fi outage the
-  camera returns to its own profile.
+- **A start-up that looks after itself.** Every boot is health-checked. If
+  Eufy's program crashes while starting, the camera tries again by itself;
+  any other failure falls back to stock streaming. After a Wi-Fi outage or a
+  run of crashes, the camera returns to its own profile once it has been up
+  and stable for a while.
 
 The 1296p profile has produced playable Home recordings on both models. That
 is not proof that Apple stores every clip at that size. See
@@ -84,7 +86,8 @@ press the camera's SYNC button two or three times, each time it asks. Each
 step shows one line of progress; Ctrl-T shows every detail, and the whole run
 is kept in `install.log` in the session folder. At the end it offers the
 recommended settings (2K for RTSP and SD, plain MP4, HEVC, the 20 fps profile,
-Talk and ONVIF), which `./eufyctl setup camera --apply` also sets later.
+Talk, ONVIF, and Eufy's cloud off once the camera is paired with Home), which
+`./eufyctl setup camera --apply` also sets later.
 `./eufyctl uninstall camera` puts Eufy's own firmware back. Keep the power
 connected during an update. Modified firmware can leave a camera unusable, and
 the fallback to stock streaming is not a full firmware recovery.
@@ -103,6 +106,7 @@ Add `--validate` for longer decoding checks and guided checks in Home.
 ./eufyctl footage camera get --since 14:00 --until 15:00  # download them
 ./eufyctl recording camera plain --clips events --apply   # plain MP4, motion only
 ./eufyctl talk camera on --apply                          # Talk in the Home app
+./eufyctl pairing camera direct --apply                   # add to Home without the Eufy app (untested)
 ./eufyctl osd camera off --apply                          # timestamp overlay
 ./eufyctl resolution camera 2k --apply                    # 2K for RTSP and SD
 ./eufyctl quality camera detail --apply                   # or 2K in HomeKit
@@ -132,8 +136,13 @@ settings together:
 
 It needs plain MP4, HEVC and saved RTSP timing, and keeps your resolution,
 bitrate and codec. Neither command interrupts a live stream or reboots the
-camera. If a profile boot fails, the camera falls back to stock streaming and
-`profile camera retry --apply` schedules another attempt. If reboots during
+camera. If Eufy's program crashes in the first minutes of a profile boot, the
+camera reboots into the profile again, at most twice in a row. Crashes come
+in clusters, so after a third one the camera runs stock streaming and tries
+the profile again once it has been up for about 26 minutes with a Wi-Fi link,
+at most twice between confirmed boots. If a profile boot fails any other way,
+the camera falls back to stock streaming and `profile camera retry --apply`
+schedules another attempt. If reboots during
 a Wi-Fi outage used up the automatic retries, the camera tries again by
 itself once it has been up for 11 minutes with a Wi-Fi link, at most twice
 between confirmed boots.
@@ -141,8 +150,9 @@ between confirmed boots.
 ## Keeping Eufy's cloud out
 
 Once installed, the camera ignores Eufy's firmware updates, so Eufy can't
-replace this firmware. The rest of Eufy's cloud traffic carries on until you
-turn it off:
+replace this firmware. The recommended settings also turn the rest of Eufy's
+cloud traffic off, but only once Home has paired the camera. To do it
+yourself:
 
 ```sh
 ./eufyctl cloud camera disable --apply
@@ -167,9 +177,13 @@ it, because dropped requests slow start-up.
 ## Current limits
 
 - **An occasional crash just after start-up.** Now and then Eufy's program
-  stops within a minute of starting, mostly in evening bursts. The camera then
-  falls back to stock streaming until `./eufyctl profile camera retry --apply`.
-  The cause has not been found; see the [roadmap](docs/ROADMAP.md).
+  stops within a minute of starting, mostly in evening bursts. The camera
+  now tries again by itself, as described above, but the cause has not been
+  found; see the [roadmap](docs/ROADMAP.md).
+- **Direct pairing is untested.** `eufyctl pairing camera direct` removes
+  Eufy's check that lets Home pair only through the Eufy app. It runs on one
+  camera and passes in emulation, but no camera has yet been removed from
+  Home and paired again with it. It is off unless you turn it on.
 - **Talk is new.** It has not been measured beside RTSP and SD recording,
   and chimes, echo and Home's Mute and Volume are untested.
 - **Frame pacing is close, not perfect.** At 20 fps expect about one missing
