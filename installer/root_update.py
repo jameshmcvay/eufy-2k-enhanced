@@ -615,7 +615,7 @@ def run(args):
                 raise
 
 # Our own folders on /data. eufy-control stays: the update hand-off reads its updater policy.
-STOCK_REMOVES=('/data/eufy-streaming','/data/eufy-onvif','/data/eufy-audio-trial','/data/record.ini.before-continue-test')
+STOCK_REMOVES=('/data/eufy-streaming','/data/eufy-onvif','/data/eufy-ptz','/data/eufy-ptz-state','/data/eufy-audio-trial','/data/record.ini.before-continue-test')
 
 def stock_payload():
     """Eufy's own appfs and kernel for the current base, as the build downloaded and pinned them."""

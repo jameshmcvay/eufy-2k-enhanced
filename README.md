@@ -37,6 +37,9 @@ On the camera:
   sensor's full size, at up to 2 Mbps. Or HomeKit can, at about the same
   rate. The camera's video memory holds one 2K stream, so the other side
   runs 1080p.
+- **Pan and tilt in the Home app** on the Pan & Tilt model: buttons for the four
+  directions and for saved positions. Optional, tested on one camera; see
+  [Pan and tilt](docs/PAN-TILT.md).
 - **ONVIF discovery and motion events** for network recorders, driven by the
   camera's own motion detector.
 
@@ -120,6 +123,7 @@ Add `--validate` for longer decoding checks and guided checks in Home.
 ./eufyctl codec camera
 ./eufyctl motion camera
 ./eufyctl onvif camera
+./eufyctl ptz camera enable --apply                       # pan and tilt in Home
 ./eufyctl cloud camera disable --apply                    # stop Eufy's cloud lookups
 ./eufyctl update camera
 ./eufyctl reboot camera --apply
@@ -202,12 +206,17 @@ it, because dropped requests slow start-up.
   internet. See [Keeping Eufy's cloud out](#keeping-eufys-cloud-out).
 - **No proven USB recovery.** The OTG route did not work on the tested
   units. Keep the private installation folder and its SSH key.
-- Pan and tilt control from Home, Matter and other camera families are
-  outside this release.
+- **Pan and tilt in Home, and Windows, were tested with one camera only:** see
+  [Pan and tilt](docs/PAN-TILT.md#what-has-been-checked) and
+  [Windows](docs/WINDOWS.md#what-has-been-checked). Home has no joystick over
+  the live picture for third-party cameras.
+- Matter and other camera families are outside this release.
 
 ## Documentation
 
 - [Installation, configuration and recovery](installer/README.md)
+- [Windows](docs/WINDOWS.md)
+- [Pan and tilt in Home](docs/PAN-TILT.md)
 - [Compatibility and what has been tested](docs/COMPATIBILITY.md)
 - [How the streaming paths work](docs/ARCHITECTURE.md)
 - [SD recording and audio](docs/RECORDING.md)
