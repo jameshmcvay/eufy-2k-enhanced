@@ -424,8 +424,8 @@ class Connection:
                 except ValueError:pass
             self.events.put({'event':'process_exit'})
         threading.Thread(target=reader,daemon=True).start()
-    def connect(self):
-        deadline=time.monotonic()+50
+    def connect(self,timeout=50):
+        deadline=time.monotonic()+timeout
         while time.monotonic()<deadline:
             try:r=self.events.get(timeout=1)
             except queue.Empty:continue
@@ -452,6 +452,24 @@ class Connection:
             self.process.terminate()
             try:self.process.wait(timeout=3)
             except subprocess.TimeoutExpired:self.process.kill();self.process.wait()
+
+def reconnect_if_closed(client,state,settle=3,attempts=2):
+    """Some cameras end the P2P session when SYNC is pressed or their server address changes.
+
+    Runs only before the update request is sent, so no command can be repeated. The replacement
+    makes the same camera, address and key checks as the first connection.
+    """
+    try:client.process.wait(timeout=settle)
+    except subprocess.TimeoutExpired:return client
+    client.close()
+    from guide import say
+    say('The camera closed the local connection; reconnecting before the update request…','· Reconnecting to the camera…')
+    for attempt in range(attempts):
+        replacement=Connection(state)
+        try:replacement.connect(timeout=22);return replacement
+        except BaseException as error:
+            replacement.close()
+            if not isinstance(error,Stop) or attempt+1==attempts:raise
 
 def transfer(state,install):
     s,n=configured(state);session(state,fresh=True)
@@ -511,6 +529,7 @@ def transfer(state,install):
         if install:ble(state)
         else:
             probe_ble=ProbeBluetooth(state);probe_ble.redirect()
+        client=reconnect_if_closed(client,state)
         if install:
             # Start this attempt's own journal first: an earlier attempt's log must never speak for this one.
             attempt_id=os.urandom(8).hex();event('attempt',id=attempt_id)
