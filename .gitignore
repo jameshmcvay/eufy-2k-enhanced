@@ -20,3 +20,4 @@ p2p-session.json
 *.aac
 *.log
 rtsp-homekit/diagnostic/work/
+windows/location.txt

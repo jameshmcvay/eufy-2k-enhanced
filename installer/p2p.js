@@ -2,9 +2,10 @@
 // One selected local camera; only normal reboot or request-update commands.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {clientPath}=require('./client.js');
+const {isPrivate,openPlain}=require('./private_files.js');
 const EXPECTED='fdac9bcd6a52e5ba72b3a078c6130793a2a6459c7e87a77093da4b05c7d5bdae';
-function read(file){const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);try{
- const s=fs.fstatSync(fd);if(!s.isFile()||s.uid!==process.getuid()||(s.mode&0o077)||s.size>32768)throw Error('invalid-session');
+function read(file){const fd=openPlain(file);try{
+ const s=fs.fstatSync(fd);if(!s.isFile()||!isPrivate(s)||s.size>32768)throw Error('invalid-session');
  return JSON.parse(fs.readFileSync(fd,'utf8'));}finally{fs.closeSync(fd);}}
 function guard(client,command){let dispatched=false;const send=client._sendCommand.bind(client),resend=client.resendNotAcknowledgedCommand.bind(client);
  const type=m=>m?.p2pCommand?.commandType??m?.commandType;
@@ -40,7 +41,9 @@ async function main(){
   client.sendCommandWithInt(command===1034?{commandType:1034,value:0,strValue:s.account_id,channel:255}:{commandType:1238,value:0,channel:0});
   setTimeout(()=>finish(5,'result_unconfirmed'),15000);
  }
- require('node:readline').createInterface({input:process.stdin}).on('line',line=>{if(line==='send')send();});
+ const input=require('node:readline').createInterface({input:process.stdin}).on('line',line=>{if(line==='send')send();});
+ // Windows has no signal to end this with: there, a closed input is the request.
+ if(process.platform==='win32'&&action==='update')input.on('close',()=>finish(143,'terminated'));
  client.once('connect',address=>{
   if(address.host!==ip){finish(2,'unexpected-peer');return;}
   connected=true;emit({event:'connected',target_matches:true});

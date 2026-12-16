@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from common import Stop
 import control
+import host
 import usb_recovery
 
 
@@ -24,8 +25,8 @@ def main():
     install.add_argument('--camera-ip',help='Override the camera address supplied by the account')
     install.add_argument('--host-ip',help='Override the automatically selected local interface')
     install.add_argument('--show-password',action='store_true')
-    install.add_argument('--remember',action='store_true',help='Keep the cloud login session in macOS Keychain; never save the password')
-    install.add_argument('--account',help='Named Keychain account profile (default: previous profile or default)')
+    install.add_argument('--remember',action='store_true',help='Keep the cloud login session in '+host.KEYSTORE+'; never save the password')
+    install.add_argument('--account',help='Named sign-in profile (default: previous profile or default)')
     install.add_argument('--validate',action='store_true',help='Include extended decoding and guided Home/recording playback validation')
     install.add_argument('--preflight-only',action='store_true',help='Login, build and no-firmware probe only; stop before flashing')
     update=sub.add_parser('update',help='Update an enrolled rooted camera over SSH; no SYNC or cloud login')
@@ -53,7 +54,7 @@ def main():
     progress.add_argument('--json',action='store_true',help='Print detailed structured checkpoints')
     listing=sub.add_parser('list',help='List saved cameras; no camera contact')
     listing.add_argument('--json',action='store_true',help='Print structured output')
-    auth=sub.add_parser('auth',help='Inspect or forget an opt-in macOS Keychain login session')
+    auth=sub.add_parser('auth',help='Inspect or forget an opt-in saved login session')
     auth.add_argument('action',choices=['status','forget']);auth.add_argument('--account',default='default')
     usb=sub.add_parser('usb',help='Boot-ROM recovery preparation and backups; no flash writes')
     usb.add_argument('--tool-dir',type=Path,default=usb_recovery.DEFAULT_TOOLS)
@@ -138,7 +139,7 @@ def main():
     footage.add_argument('--until',help='End time, same forms (default: now)')
     footage.add_argument('--folder',choices=['events','continuous'],help='Only motion clips (Camera00) or continuous clips (video/continue)')
     footage.add_argument('--name',action='append',default=[],help='A clip name such as 20261125143000.mp4; repeat for more')
-    footage.add_argument('--output',type=Path,default=Path.home()/'Downloads/eufy-footage',help='Download folder (get); a subfolder per camera is used')
+    footage.add_argument('--output',type=Path,default=host.downloads()/'eufy-footage',help='Download folder (get); a subfolder per camera is used')
     footage.add_argument('--json',action='store_true',help='Print structured output')
     for name,choices in [('network',['status','local-only','boot-trial','online','confirm']),('updater',['status','disable','enable']),('cloud',['status','disable','enable'])]:
         q=sub.add_parser(name,help={'network':'Inspect internet access or run a bounded isolation trial',
@@ -181,8 +182,8 @@ def main():
     if a.command=='auth':
         import subprocess
         from common import HERE, require
-        require(subprocess.run(['node',str(HERE/'credentials.js'),a.action,a.account]).returncode==0,
-                'Keychain operation did not complete. No camera commands sent.')
+        require(subprocess.run(['node',str(HERE/'credentials.js'),a.action,a.account],env=host.node_environment()).returncode==0,
+                'Saved sign-in operation did not complete. No camera commands sent.')
         return
     if a.command=='install-status':
         from common import private_dir
@@ -283,6 +284,7 @@ def main():
     if a.command=='clock' and a.action=='probe' and result.get('valid_reply') is not True:sys.exit(1)
 
 if __name__=='__main__':
+    host.localize()
     try:main()
     except Stop as e:
         if not getattr(e,'shown',False):print(str(e),file=sys.stderr)

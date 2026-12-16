@@ -9,7 +9,7 @@ evidence of compatibility.
 
 | Capability | Current evidence | Limit |
 | --- | --- | --- |
-| Initial installation | Two owner-run installations on the fixed camera from stock 2.3.2.6 (after `eufyctl uninstall`), the second with the guided installer, passed image, identity, sensor and partition readback checks | Pan/Tilt has not been installed from stock 2.3.2.6; stopping and resuming an installation is untested on hardware |
+| Initial installation | Two owner-run installations on the fixed camera from stock 2.3.2.6 (after `eufyctl uninstall`), the second with the guided installer, passed image, identity, sensor and partition readback checks | Pan/Tilt was installed from stock 2.3.2.6 once, from Windows; stopping and resuming an installation is untested on hardware |
 | SSH updates | Owner-operated updates passed on both models | Interrupted flash and cold-power recovery are not established |
 | Start-up | Every boot is health-checked. On Pan/Tilt a crashed start-up went back to the profile by itself twice in a row; on Fixed, three forced crashes latched the fallback and the camera returned to the profile by itself 26 minutes later | Eufy's program sometimes crashes 35 to 47 s into start-up, mostly in the evening with people moving in view: 18 of about 130 evening boots, none of about 120 overnight. Cause not found |
 | HomeKit and RTSP together | Both models have owner-confirmed live video/audio and playable Home recordings | Multiple-client and longer endurance coverage remains incomplete |
@@ -52,4 +52,4 @@ not been tried.
 
 Full internet blocking and perfect frame pacing are not finished features
 until those checks pass. No firmware binaries are published; the toolkit
-builds the image on your Mac.
+builds the image on your computer.

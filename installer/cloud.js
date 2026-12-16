@@ -2,13 +2,14 @@
 // Owner login only. No P2P imports, binding, invitations or camera commands.
 const fs=require("node:fs"), path=require("node:path"), readline=require("node:readline/promises");
 const {Writable}=require("node:stream");
+const {isPrivate,openPlain,KEYSTORE}=require("./private_files.js");
 const DOMAINS=new Set(["https://security-app-eu.eufylife.com","https://security-app.eufylife.com"]);
 function fail(label){throw new Error(label);}
 const GUIDED=process.env.EUFY_GUIDE==="1",PAD="  ";
 function say(text){console.log(GUIDED?String(text).split("\n").map(l=>l?PAD+l:l).join("\n"):text);}
 function privateDir(dir){
   const st=fs.lstatSync(dir);
-  if(!st.isDirectory()||st.isSymbolicLink()||st.uid!==process.getuid()||(st.mode&0o077))fail("private-directory-required");
+  if(!st.isDirectory()||st.isSymbolicLink()||!isPrivate(st))fail("private-directory-required");
 }
 function save(file,value){
   fs.writeFileSync(file,JSON.stringify(value,null,2)+"\n",{flag:"wx",mode:0o600});
@@ -60,8 +61,8 @@ async function main(){
   const sessionFile=path.join(dir,"session.json");let previous;
   if(fs.existsSync(sessionFile)){
     if(!refresh)fail("session-already-exists");
-    const fd=fs.openSync(sessionFile,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
-    try{const st=fs.fstatSync(fd);if(!st.isFile()||st.uid!==process.getuid()||(st.mode&0o077)||st.size>32768)fail("invalid-previous-session");
+    const fd=openPlain(sessionFile);
+    try{const st=fs.fstatSync(fd);if(!st.isFile()||!isPrivate(st)||st.size>32768)fail("invalid-previous-session");
       previous=JSON.parse(fs.readFileSync(fd,'utf8'));if(!/^T84[01]0P[A-Z0-9]{8,20}$/.test(previous.station_sn))fail("invalid-previous-session");}
     finally{fs.closeSync(fd);}
   }
@@ -70,8 +71,8 @@ async function main(){
   let cached=null;
   try{cached=credentials.read(account);}catch{say('Saved sign-in is unavailable. You can sign in manually; no camera commands have been sent.');}
   remember=remember||cached!==null;
-  if(!GUIDED||!remember)say(remember?'Your login session will be kept in macOS Keychain. Your password is not saved.':
-    'Sign in to select a camera. Your password and cloud token are not saved. Use --remember to keep the login session in macOS Keychain.');
+  if(!GUIDED||!remember)say(remember?'Your login session will be kept in '+KEYSTORE+'. Your password is not saved.':
+    'Sign in to select a camera. Your password and cloud token are not saved. Use --remember to keep the login session in '+KEYSTORE+'.');
   let country=cached?.country,email=cached?.email;
   let api;
   try{
@@ -126,8 +127,8 @@ async function main(){
     if(remember){
       try{
         credentials.store(account,{schema:1,country,email,token:api.getToken(),expires_at:api.getTokenExpiration()?.getTime(),persistent:api.getPersistentData()});
-        if(!GUIDED)say('Login session saved in macOS Keychain.');
-      }catch{say('Login succeeded, but Keychain retention failed. No plain-text token fallback was used.');}
+        if(!GUIDED)say('Login session saved in '+KEYSTORE+'.');
+      }catch{say('Login succeeded, but it could not be kept in '+KEYSTORE+'. No plain-text token fallback was used.');}
     }
     if(!GUIDED)say(`Login complete. Private session: ${dir}\nNo camera commands sent.`);
   }finally{api?.clearScheduleRenewAuthToken();}

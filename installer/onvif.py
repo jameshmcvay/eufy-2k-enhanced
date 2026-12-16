@@ -54,17 +54,18 @@ def cached_package():
 
 
 def prepare():
-    from build import cache_dir,SOURCES,ZIG,extract_archive
+    from build import cache_dir,SOURCES,extract_archive
     from common import download
     import shutil
     cache=cache_dir();index=cache/'onvif-package.json'
     path=cached_package()
     if path is not None:return path
-    require(shutil.which('cmake'),'ONVIF preparation requires CMake (brew install cmake).')
-    archive=ZIG+'.tar.xz';url,size,digest=SOURCES[archive]
+    import host
+    require(shutil.which('cmake'),'ONVIF preparation requires CMake ('+('run windows\\setup.cmd' if host.WINDOWS else 'brew install cmake')+').')
+    archive=host.zig_source()[0];url,size,digest=SOURCES[archive]
     download(url,cache/archive,digest,size)
     folder=Path(tempfile.mkdtemp(prefix='onvif-',dir=cache));output=folder/'build'
-    extract_archive(cache/archive,folder);zig=folder/ZIG/'zig'
+    extract_archive(cache/archive,folder);zig=host.zig_path(folder)
     log=folder/'build.log'
     with progress('Preparing optional ONVIF services'),log.open('wb') as out:
         result=subprocess.run([sys.executable,str(HERE/'onvif_build.py'),'--output',str(output),

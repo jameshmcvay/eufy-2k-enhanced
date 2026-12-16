@@ -75,7 +75,8 @@ def neighbour_hardware_address(host):
     def parse(out):
         found=re.search(_ARP_LINE,out or '')
         return ':'.join(part.zfill(2) for part in found.group(1).lower().split(':')) if found else None
-    seen=parse(subprocess.run(['arp','-n',host],capture_output=True,text=True).stdout)
+    from host import arp_output
+    seen=parse(arp_output(host))
     # On some Macs arp started from Homebrew's Python sees no entry that the same arp started from Apple's does.
     # Only the lookup moves there: the rest of the run needs this interpreter.
     # Apple's launcher runs the Xcode or Command Line Tools copy, which reports that path.

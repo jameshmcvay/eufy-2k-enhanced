@@ -3,17 +3,21 @@
 // native Keychain helper over stdin and are never returned by the CLI commands.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process');
+const {isPrivate,openPlain,WINDOWS}=require('./private_files.js');
+// Node.js takes the Windows profile for home; the toolkit's own files are in MSYS2's.
+const HOME=WINDOWS&&process.env.HOME||os.homedir();
+const STORAGE=WINDOWS?'windows-dpapi':'macos-keychain';
 function accountName(name){if(typeof name!=='string'||!/^[-_A-Za-z0-9]{1,32}$/.test(name))throw Error('invalid-account-name');return name;}
 function privateDirectory(dir){
  fs.mkdirSync(dir,{recursive:true,mode:0o700});const s=fs.lstatSync(dir);
- if(!s.isDirectory()||s.isSymbolicLink()||s.uid!==process.getuid()||(s.mode&0o077))throw Error('unsafe-credential-directory');
+ if(!s.isDirectory()||s.isSymbolicLink()||!isPrivate(s))throw Error('unsafe-credential-directory');
  return dir;
 }
-function marker(account){return path.join(privateDirectory(path.join(os.homedir(),'.config/eufyctl/auth-accounts')),accountName(account)+'.json');}
+function marker(account){return path.join(privateDirectory(path.join(HOME,'.config/eufyctl/auth-accounts')),accountName(account)+'.json');}
 function optedIn(account){
  const file=marker(account);if(!fs.existsSync(file))return false;
- const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
- try{const s=fs.fstatSync(fd);if(!s.isFile()||s.uid!==process.getuid()||(s.mode&0o077)||s.size>1024)throw Error('invalid-credential-marker');
+ const fd=openPlain(file);
+ try{const s=fs.fstatSync(fd);if(!s.isFile()||!isPrivate(s)||s.size>1024)throw Error('invalid-credential-marker');
   const data=JSON.parse(fs.readFileSync(fd,'utf8'));if(data.schema!==1||data.account!==account)throw Error('invalid-credential-marker');return true;
  }finally{fs.closeSync(fd);}
 }
@@ -36,7 +40,8 @@ function helper(){
 }
 function request(action,account,payload,invoke=spawnSync,binary){
  accountName(account);
- const r=invoke(binary||helper(),[],{input:JSON.stringify({action,account,...(payload?{payload}:{})}),
+ // On Windows eufyctl builds the helper and names it; it shares one program with Bluetooth.
+ const r=invoke(binary||(WINDOWS?process.env.EUFY_WINDOWS_HELPER:helper()),WINDOWS?['keys']:[],{input:JSON.stringify({action,account,...(payload?{payload}:{})}),
    encoding:'utf8',timeout:30000,maxBuffer:131072});
  let value;try{value=JSON.parse(r.stdout);}catch{throw Error('keychain-unavailable');}
  if(r.status!==0||value.ok!==true)throw Error('keychain-unavailable');
@@ -58,7 +63,7 @@ function read(account='default'){
 function store(account,payload){
  validateSaved(payload);request('store',account,payload);
  const file=marker(account),temp=file+'.'+crypto.randomUUID();
- fs.writeFileSync(temp,JSON.stringify({schema:1,account,storage:'macos-keychain'}),{flag:'wx',mode:0o600});fs.renameSync(temp,file);
+ fs.writeFileSync(temp,JSON.stringify({schema:1,account,storage:STORAGE}),{flag:'wx',mode:0o600});fs.renameSync(temp,file);
 }
 function forget(account='default'){
  request('forget',account);const file=marker(account);if(fs.existsSync(file))fs.unlinkSync(file);
@@ -66,7 +71,7 @@ function forget(account='default'){
 }
 function status(account='default'){
  if(!optedIn(account))return {account,saved:false,password_saved:false};
- return {account,saved:request('status',account).found===true,password_saved:false,storage:'macos-keychain'};
+ return {account,saved:request('status',account).found===true,password_saved:false,storage:STORAGE};
 }
 module.exports={accountName,validateSaved,request,read,store,status,forget};
 if(require.main===module){

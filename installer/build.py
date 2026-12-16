@@ -3,13 +3,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import platform
 import shutil
 import stat
 import struct
 import sys
 import tarfile
 import tempfile
+import host
 from common import HERE, DIAG, ROOT, Stop, require, private_dir, save, load, sha, run, download, firmware_target as session, progress
 
 def compression_order(tree):
@@ -34,16 +34,12 @@ VENDOR = {
  'appfs.img': ('WMjuQpRfLahPTmNe.T8410_release_V2.3.2.6-appfs.img',13402112,'9ce90d85d8498210ad888633e688da51c1f00549ab7e3e81c8e252c98a5f7d4a'),
  'uImage': ('MG9Xrfb6fLO6UFB4.T8410_release_V2.3.2.6-uImage',1943206,'81fb23e0a1d4565d4a00839741f00a1c5220e09548b901a28850f5441e8a0b8b'),
  'rootfs.img': ('96BXX1S5yeoQF22C.T8410_release_V2.3.2.6-root-uclibc-1.1.ksquashfs',4075520,'58603859f6db7109d3f4a8e89f046ba5549428cd8bc4b5b197881ad3f9971a23'),}
-# Zig for this Mac's CPU; both cross-compile the same camera image.
-ZIGS = {
- 'arm64': ('zig-aarch64-macos-0.14.1',45903552,'39f3dc5e79c22088ce878edc821dedb4ca5a1cd9f5ef915e9b3cc3053e8faefa'),
- 'x86_64': ('zig-x86_64-macos-0.14.1',51044512,'b0f8bdfb9035783db58dd6c19d7dea89892acc3814421853e5752fe4573e5f43')}
-ZIG,_size,_digest=ZIGS.get(platform.machine(),ZIGS['arm64'])
 SOURCES = {
- ZIG+'.tar.xz': ('https://ziglang.org/download/0.14.1/'+ZIG+'.tar.xz',_size,_digest),
  'dropbear-2026.94.tar.bz2': ('https://dropbear.nl/mirror/releases/dropbear-2026.94.tar.bz2',2386978,'e098034a843699200c8c977a991fff73159735bf795d5f72ef672c41a6b1ae81')}
 from clock_build import ARCHIVE as CLOCK_ARCHIVE, URL as CLOCK_URL, SIZE as CLOCK_SIZE, SHA256 as CLOCK_SHA
 SOURCES[CLOCK_ARCHIVE]=(CLOCK_URL,CLOCK_SIZE,CLOCK_SHA)
+ZIG_ARCHIVE,*_zig=host.zig_source()
+SOURCES[ZIG_ARCHIVE]=tuple(_zig)
 PCM_SHA='767b9a28f781f6d9b576c831c727cf2f9186bf356ecda7feda1d313544f0e629'
 
 def cache_dir():
@@ -57,7 +53,7 @@ def vendor_cache(cache):
     return p
 
 def prepare(state):
-    require(platform.system()=='Darwin' and platform.machine() in ZIGS,'The build needs macOS on Apple Silicon or Intel.')
+    require(host.supported(),'The firmware cannot be built on this computer. '+host.requirement())
     cache=cache_dir()
     for name,(remote,size,digest) in VENDOR.items():
         if os.environ.get('EUFY_GUIDE')!='1':print(f'Verifying vendor {name}…',flush=True)
@@ -72,6 +68,16 @@ def prepare(state):
     say('Downloads verified; no camera contacted.','✓ Eufy firmware and build tools downloaded and checked.')
 
 def extract_archive(archive,dest):
+    if Path(archive).suffix=='.zip':
+        # Only the pinned, checksummed compiler comes as a zip.
+        import zipfile
+        with zipfile.ZipFile(archive) as f:
+            root=Path(dest).resolve()
+            for name in f.namelist():require((root/name).resolve().is_relative_to(root) and '\\' not in name,'Unsafe path in archive.')
+            f.extractall(dest)
+        # zipfile restores no execute bits, and Windows refuses to start a file without them.
+        for path in Path(dest).rglob('*.exe'):path.chmod(0o700)
+        return
     with tarfile.open(archive) as f: f.extractall(dest,filter='data')
 
 def inventory(tree):
@@ -167,9 +173,9 @@ def build(state):
     public=' '.join(public.split()[:2])
     out=Path(tempfile.mkdtemp(prefix='build-',dir=state))
     print('Building firmware: preparing the verified sources…',flush=True)
-    extract_archive(cache/(ZIG+'.tar.xz'),out)
+    extract_archive(cache/ZIG_ARCHIVE,out)
     extract_archive(cache/'dropbear-2026.94.tar.bz2',out)
-    zig=out/ZIG/'zig';drop=out/'dropbear-2026.94'
+    zig=host.zig_path(out);drop=out/'dropbear-2026.94'
     shutil.copyfile(HERE/'assets/localoptions.h',drop/'localoptions.h')
     source=drop/'src/common-session.c';body=source.read_text()
     old='\tses.authstate.pw_dir = m_strdup(pw->pw_dir);'
@@ -216,7 +222,7 @@ def build(state):
     (diagnostic/'bootstrap.sh').write_text(bootstrap_script(key_id, preserve=target.get('transport')=='pinned-ssh'))
     for p in diagnostic.iterdir():p.chmod(0o755 if p.name in ('dropbearmulti','start-ssh.sh','restore-domain.sh','bootstrap.sh') else 0o644)
     for name in ('dropbear','dropbearkey'):
-        link=diagnostic/name;link.symlink_to('dropbearmulti');os.chmod(link,0o777,follow_symlinks=False)
+        link=diagnostic/name;link.symlink_to('dropbearmulti');host.chmod_link(link)
     run(['sh','-n',diagnostic/'restore-domain.sh'])
     package=tree/'streaming-v1';package.mkdir(mode=0o755);package.chmod(0o755)
     print('Building firmware: compiling streaming and recovery components…',flush=True)
@@ -259,15 +265,15 @@ def build(state):
     run(compiler+['-Oz','-flto','-ffunction-sections','-fdata-sections','-Wl,--gc-sections','-I',out/'capture','-DCAPTURE_TIMING=1','-DMULTI_PROFILE_HEADER="streaming_launch_profiles.h"','-DJPEG_NATIVE_HEADER="jpeg_native.h"',DIAG/'streaming_launch.c','-o',package/'streaming-launch'])
     (package/'streaming-launch').chmod(0o755)
     (package/'streaming-launch-balanced').symlink_to('streaming-launch')
-    os.chmod(package/'streaming-launch-balanced',0o777,follow_symlinks=False)
+    host.chmod_link(package/'streaming-launch-balanced')
     (package/'streaming-boot-state').symlink_to('camera-load')
-    os.chmod(package/'streaming-boot-state',0o777,follow_symlinks=False)
+    host.chmod_link(package/'streaming-boot-state')
     (package/'streaming-boot-state-balanced').symlink_to('streaming-boot-state')
-    os.chmod(package/'streaming-boot-state-balanced',0o777,follow_symlinks=False)
+    host.chmod_link(package/'streaming-boot-state-balanced')
     for stem in ('streaming-launch','streaming-boot-state'):
         for suffix in ('-fps20','-balanced-fps20'):
             (package/(stem+suffix)).symlink_to(stem)
-            os.chmod(package/(stem+suffix),0o777,follow_symlinks=False)
+            host.chmod_link(package/(stem+suffix))
     # These short-lived control/inspection utilities are outside media callbacks.
     # Optimize their static linking for space, preserving the flash reserve.
     control_compiler=compiler+['-Oz','-flto','-ffunction-sections','-fdata-sections','-Wl,--gc-sections']
@@ -279,11 +285,11 @@ def build(state):
                DIAG/'streaming_boot_state.c',DIAG/'homekit_observe.c'] if name=='camera-load' else []
         run(control_compiler+extra+[DIAG/source,'-o',package/name]);(package/name).chmod(0o755)
     (package/'homekit-observe').symlink_to('camera-load')
-    os.chmod(package/'homekit-observe',0o777,follow_symlinks=False)
+    host.chmod_link(package/'homekit-observe')
     run(control_compiler+[DIAG/'flash_readback_paced.c','-o',package/'flash-readback']);(package/'flash-readback').chmod(0o755)
     run(control_compiler+['-DCLOCK_CHILD_ENTRY',HERE/'assets/time_probe.c',HERE/'assets/clock_child.c','-o',package/'time-probe']);(package/'time-probe').chmod(0o755)
     (package/'clock-child').symlink_to('time-probe')
-    os.chmod(package/'clock-child',0o777,follow_symlinks=False)
+    host.chmod_link(package/'clock-child')
     from clock_build import build as build_clock
     with progress('Building firmware: compiling local timekeeping'):
         build_clock(cache,out,package,zig)

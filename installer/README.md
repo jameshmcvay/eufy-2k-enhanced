@@ -34,7 +34,8 @@ keep cameras synchronized while it is away or asleep.
 
 ## Before starting
 
-Use Apple Silicon macOS with Python 3.12+, Node.js 20+, Xcode command-line tools,
+On Windows, `windows\setup.cmd` installs all of this; see
+[Windows](../docs/WINDOWS.md). On a Mac, Apple Silicon or Intel, use macOS with Python 3.12+, Node.js 20+, Xcode command-line tools,
 Make, OpenSSH, SquashFS tools and FFmpeg. The prerequisite check reports missing
 tools without installing system packages:
 
