@@ -42,8 +42,22 @@ code. Home may note that the accessory is not certified.
 ./eufyctl ptz camera stop
 ```
 
-While privacy mode has parked the lens, or the Eufy app is moving it, the
-buttons report an error in Home instead of doing nothing.
+While Eufy's own privacy mode (camera off in the Eufy app) has parked the lens,
+or the Eufy app is moving it, the buttons report an error in Home instead of
+doing nothing.
+
+**Off in the Home app is not that privacy mode.** It stops Home's live view and
+recordings only. RTSP and SD recording carry on, the lens stays where it is, and
+the buttons still move it. To park the lens as well:
+
+```sh
+./eufyctl ptz camera park on --apply    # or: park off
+```
+
+The lens then moves to Eufy's own parking place within a few seconds of Off, the
+buttons wait, and it returns when the camera is on again. This also holds after a
+restart. It moves the lens only: RTSP and SD recording still carry on, with
+sound, and show what the parked lens sees.
 
 ## Turn it off
 
@@ -73,9 +87,11 @@ Sources: `rtsp-homekit/ptz/`, `installer/ptz.py`, `installer/assets/ptz_*.sh`.
 | Start, all four directions with exact steps, discovery across two networks | A real T8410P on 2.3.2.6 |
 | Pairing, reading, pressing buttons, unpairing | The same camera, with the same independent client |
 | Adding the bridge in the Home app | The same camera, by its owner |
+| Off in Home: no parking unless asked for, RTSP carries on | The same camera |
+| Parking, waiting buttons, return (also when turned on in Home), parking after a restart | The same camera and the emulator |
 | Every `eufyctl ptz` command | Against that emulated Linux |
 
-Not checked: scenes and automations in the Home app, and limits and privacy mode on a real camera.
+Not checked: scenes and automations in the Home app, and limits and Eufy's privacy mode on a real camera.
 
 `rtsp-homekit/ptz/tests/` holds the first two checks. In the emulated Linux, start
 `ptzd` through `linux310.c` from that folder: it withholds the system calls that

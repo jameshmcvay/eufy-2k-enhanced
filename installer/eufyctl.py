@@ -109,8 +109,8 @@ def main():
     onvif.add_argument('--json',action='store_true',help='Print detailed structured status')
     onvif.add_argument('--package',type=Path,help='Use a verified optional package build directory')
     ptz=sub.add_parser('ptz',help='Pan and tilt: move the lens, or add its buttons to Apple Home (T8410P)',
-                       epilog='save, remove and goto take a position name; names takes four button names: left right up down.')
-    ptz.add_argument('camera');ptz.add_argument('action',nargs='?',default='status',choices=['status','enable','disable','left','right','up','down','stop','save','goto','remove','names','unpair'])
+                       epilog='save, remove and goto take a position name; names takes four button names: left right up down; park takes on or off.')
+    ptz.add_argument('camera');ptz.add_argument('action',nargs='?',default='status',choices=['status','enable','disable','left','right','up','down','stop','save','goto','remove','names','park','unpair'])
     ptz.add_argument('words',nargs='*',metavar='NAME');ptz.add_argument('--steps',type=int,default=1,help='With a direction: 1 to 12 steps')
     ptz.add_argument('--forget',action='store_true',help='With disable: also remove the Home pairing and saved positions')
     ptz.add_argument('--apply',action='store_true',help='Change the camera; moving the lens needs no --apply')

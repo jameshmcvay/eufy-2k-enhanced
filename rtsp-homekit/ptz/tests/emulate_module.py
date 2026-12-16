@@ -34,6 +34,7 @@ class Machine:
     def __init__(self,app,module,threads=1,executable=VENDOR,damage=None):
         self.motor=Motor();self.output=b'';self.requests=[];self.replies=[];self.clock=0;self.saves=0;self.flip=0;self.notices=0
         self.threads,self.executable=threads,executable;self.exit=None;self.started=[];self.stop=None;self.unknown=set();self.files={}
+        self.home=[];self.wish=True;self.place=(1950,375);self.app_on=1
         u=self.u=Uc(UC_ARCH_MIPS,UC_MODE_MIPS32|UC_MODE_LITTLE_ENDIAN)
         self.handlers={}
         with open(app,'rb') as f:self.load(ELFFile(f),0)
@@ -106,9 +107,17 @@ class Machine:
     def c_strcmp(self,a,b):return 0 if self.text(a)==self.text(b) else 1
     def c_fopen(self,path):
         lines={'/proc/self/status':['Name:\tx\n',f'Threads:\t{self.threads}\n'],
-               '/proc/self/maps':[f'00400000-00b29000 r-xp 00000000 1f:05 12 {VENDOR}\n']}.get(self.text(path))
+               '/proc/self/maps':[f'00400000-00b29000 r-xp 00000000 1f:05 12 {VENDOR}\n'],
+               '/data/eufy-ptz-state/park':[] if self.wish else None,
+               '/userdata/user_info/homekit_resume.ini':self.home_file()}.get(self.text(path))
         if lines is None:return 0
         self.files[1]=lines;return 1
+    def home_file(self):
+        # (milliseconds since the session began, Home's switch; None while the file is being rewritten)
+        on=1
+        for at,value in self.home:
+            if self.clock-self.began>=at:on=value
+        return ['\n','[resumeinfo]\n']+([] if on is None else ['bind_type                      = 3\n',f'camera_onoff_status            = {on}\n'])
     def c_fgets(self,out,size,_):
         if not self.files[1]:return 0
         self.u.mem_write(out,self.files[1].pop(0).encode()+b'\0');return out
@@ -118,6 +127,10 @@ class Machine:
         if f.startswith('Threads'):
             if not text.startswith('Threads:'):return 0
             self.word(a,int(text.split()[1]));return 1
+        if 'camera_onoff' in f:
+            assert f==' camera_onoff_status = %d'
+            if not text.startswith('camera_onoff_status'):return 0
+            self.word(a,int(text.split('=')[1]));return 1
         parts=text.split();lo,hi=parts[0].split('-');self.word(a,int(lo,16));self.word(b,int(hi,16))
         sp=self.u.reg_read(UC_MIPS_REG_SP);self.u.mem_write(self.word(sp+16),parts[1].encode()+b'\0');self.u.mem_write(self.word(sp+20),parts[5].encode()+b'\0');return 4
     def c_write(self,fd,at,n):self.output+=bytes(self.u.mem_read(at,n));return n
@@ -150,12 +163,12 @@ class Machine:
         self.started=[];self.stop=0x5aff38;self.call(0x5afe88);self.stop=None
         return self.started if self.u.reg_read(UC_MIPS_REG_PC)==0x5aff38 and self.u.reg_read(UC_MIPS_REG_SP)==self.u.reg_read(UC_MIPS_REG_FP) else None
     def install(self):self.call(self.init);return bytes(self.u.mem_read(0x5aff24,16))!=self.before
-    def session(self,requests,seconds=20):
+    def session(self,requests,seconds=20,home=()):
         """Run the module's thread while requests arrive at the given milliseconds."""
-        start=self.clock
+        start=self.began=self.clock;self.home=home
         self.requests=[(start+ms,struct.pack('<IIii',MAGIC,op,x,y)) for ms,op,x,y in requests];self.replies=[];self.motor.log=[];self.saves=0;self.notices=0
         self.until=start+seconds*1000;self.u.mem_write(0xa59eb8,b'\1')
-        self.word(0xa5b0d4,self.flip);self.u.mem_write(0x1177036,struct.pack('<I',600))
+        self.word(0xa5b0d4,self.flip);self.u.mem_write(0x1177036,struct.pack('<Iii',600,*self.place));self.u.mem_write(0xa5a900,bytes([self.app_on]))
         self.word(0xa5d298,0xffffffff)
         self.call(self.thread);return self.replies,self.motor.log
 
@@ -191,6 +204,18 @@ def main():
     m.motor.foreign=True;r,log=m.session([(0,BY,325,0),(100,STOP,0,0)]);check("the Eufy app's move is left alone",r[0][0]==BUSY and log==[],(r,log));m.motor.foreign=False
     m.word(0x1179088,1);r,log=m.session([(0,BY,325,0)]);check('a running tour is left alone',r[0][0]==BUSY and log==[],(r,log));m.word(0x1179088,0)
     r,log=m.session([(0,9,0,0),(50,BY,99999,0)]);check('invalid requests are refused',[e[0] for e in r]==[INVALID]*2 and log==[],r)
+    off=[(0,0)];motor=m.motor;motor.x,motor.y=m.place=(1200,300)
+    r,log=m.session([(9000,STATUS,0,0),(9200,BY,325,0),(9400,STOP,0,0)],home=off);check('off in Home parks the lens, and its buttons wait',log==[('move',0,800)] and [e[0] for e in r]==[PARKED]*3 and m.saves==0,(r,log,m.saves))
+    motor.x,motor.y=1200,300
+    r,log=m.session([(19000,STATUS,0,0)],25,[(0,0),(10000,1)]);check('on again brings it back',(motor.x,motor.y)==(1200,300) and r[-1][0]==OK and log[-1]==('stop',) and m.saves==1,(r,log,m.saves))
+    r,log=m.session([(2900,TO,3000,100)],30,[(1000,0),(15000,1)]);check('a move under way when it parks is finished afterwards',(motor.x,motor.y)==(3000,100) and ('move',0,1000) in log,(motor.x,motor.y,log))
+    motor.x,motor.y=0,0;r,log=m.session([],30,[(0,0),(10000,1)]);check('comes back to the saved place, not to where a start left it',(motor.x,motor.y)==(1200,300),(motor.x,motor.y,log))
+    r,log=m.session([(13000,BY,0,0)],30,[(0,0),(8000,1),(9000,0),(22000,1)]);check('off, on, off and on again ends where it began',(motor.x,motor.y)==(1200,300),(motor.x,motor.y,log))
+    r,log=m.session([],20,[(0,1),(4000,None),(4100,1),(6000,None),(6050,1)]);check('a file being rewritten parks nothing',log==[],log)
+    m.wish=False;r,log=m.session([(9000,BY,325,0)],20,off);check('without the wish nothing parks',r[0][0]==OK and (motor.x,motor.y)==(1525,300),(r,log));m.wish=True
+    motor.x,motor.y=1200,300;m.word(0x1179088,1);r,log=m.session([],10,off);check('parking waits for a running tour',log==[],log);m.word(0x1179088,0)
+    m.app_on=0;r,log=m.session([],10,off);check("off in the Eufy app is left to the vendor",log==[],log);m.app_on=1
+    motor.goal=None;r,log=m.session([],20,off);motor.y=500;r,log=m.session([],10,off);check('parks again after something else moved it',motor.y==1100,(motor.y,log))
     if m.unknown:print('unsimulated calls returned 0:',' '.join(sorted(m.unknown)))
     raise SystemExit(check.failed)
 

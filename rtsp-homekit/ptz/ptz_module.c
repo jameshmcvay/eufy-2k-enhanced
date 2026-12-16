@@ -34,6 +34,8 @@ extern int poll(struct pollfd *, unsigned long, int);
 #define VENDOR_RESETTING ((const volatile uint8_t *)0x1179084)
 #define VENDOR_CRUISING ((const volatile int32_t *)0x1179088)
 #define VENDOR_SPEED ((const volatile uint8_t *)0x1177036)
+#define VENDOR_PLACE ((const volatile uint8_t *)0x117703a) /* Saved lens position: across, up. */
+#define VENDOR_CAMERA_ON ((const volatile uint8_t *)0xa5a900) /* The Eufy app's own switch. */
 #define vendor_stop ((int (*)(void))0x5ac0f0)
 #define vendor_move ((int (*)(int, int))0x5ac4cc)
 #define vendor_status ((const uint8_t *(*)(void))0x5ad0ec)
@@ -45,6 +47,9 @@ extern int poll(struct pollfd *, unsigned long, int);
 #define VENDOR_START_SITE 0x5aff24
 #define vendor_create_thread ((int (*)(void *(*)(void *), void *))0x472b68)
 #define vendor_light_thread ((void *(*)(void *))0x5aeb5c)
+/* The vendor program records Home's Off here; the owner's wish to park is an empty file. */
+#define HOME_STATE "/userdata/user_info/homekit_resume.ini"
+#define PARK_WISH "/data/eufy-ptz-state/park"
 #define SAVE_EVENT 0x8a
 #define MSG_DONTWAIT 0x40
 
@@ -66,13 +71,14 @@ static void answer(struct ptz_state *state, const struct ptz_request *request, s
     reply->result = PTZ_FAILED;
     if (status_now(&now)) return;
     reply->flipped = vendor_flipped() == 1;
-    if (request->operation == PTZ_STATUS) reply->result = ptz_parked(&now) ? PTZ_PARKED : PTZ_OK;
+    if (request->operation == PTZ_STATUS) reply->result = state->held == PTZ_HELD || ptz_parked(&now) ? PTZ_PARKED : PTZ_OK;
     else if (vendor_busy()) reply->result = PTZ_BUSY;
     else if (request->operation == PTZ_STOP) {
         /* Never stop the vendor's own parking move. */
         reply->result = PTZ_OK;
-        if (state->active) {
-            state->active = 0;
+        if (ptz_parked(&now)) reply->result = PTZ_PARKED;
+        else if (state->active) {
+            state->active = state->held = 0;
             vendor_stop_and_save(SAVE_EVENT);
             if (status_now(&now)) reply->result = PTZ_FAILED;
         }
@@ -108,6 +114,29 @@ static void advance(struct ptz_state *state) {
     }
 }
 
+static int wants_parking(void) {
+    void *f = fopen(PARK_WISH, "r");
+    if (!f) return 0;
+    fclose(f);
+    if (!(f = fopen(HOME_STATE, "r"))) return 0;
+    char line[160]; int on = 1;
+    while (fgets(line, sizeof(line), f)) if (sscanf(line, " camera_onoff_status = %d", &on) == 1) break;
+    fclose(f);
+    return on == 0;
+}
+static void park(struct ptz_state *state, int wanted) {
+    struct ptz_status now, saved = {0};
+    int32_t dy = 0;
+    /* Off in the Eufy app: the vendor parks the lens and brings it back itself. */
+    if (!*VENDOR_CAMERA_ON) {if (state->held) state->active = state->held = 0; return;}
+    if ((!wanted && !state->held) || vendor_busy() || status_now(&now)) return;
+    saved.x = unaligned(VENDOR_PLACE); saved.y = unaligned(VENDOR_PLACE + 4);
+    if (ptz_hold(state, &now, &saved, wanted, &dy) != PTZ_MOVE) return;
+    vendor_speed(unaligned(VENDOR_SPEED));
+    vendor_moving_notice(1);
+    vendor_move(0, dy);
+}
+
 static int listen_socket(void) {
     struct {uint16_t family; char path[108];} address = {1, PTZ_SOCKET};
     int fd = socket(1 /* AF_UNIX */, 1 | 02000000 /* MIPS: SOCK_DGRAM, SOCK_CLOEXEC */, 0);
@@ -120,7 +149,8 @@ static int listen_socket(void) {
 static void *ptz_thread(void *unused) {
     (void)unused;
     struct ptz_state state = {0};
-    int fd = listen_socket();
+    int fd = listen_socket(), wanted = 0, before = 0;
+    unsigned round = 0;
     while (*VENDOR_RUNNING) {
         struct pollfd waiting = {fd, 1 /* POLLIN */, 0};
         int ready = poll(&waiting, 1, state.active ? 100 : 500);
@@ -135,6 +165,13 @@ static void *ptz_thread(void *unused) {
                 sendto(fd, &reply, sizeof(reply), MSG_DONTWAIT, &peer, length);
             }
         }
+        if (!(++round & 3)) {
+            /* Believed the second time: the vendor rewrites its file in place. */
+            int seen = wants_parking();
+            if (seen == before) wanted = seen;
+            before = seen;
+        }
+        park(&state, wanted);
         if (state.active) advance(&state);
     }
     return 0;

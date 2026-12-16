@@ -210,6 +210,8 @@ it, because dropped requests slow start-up.
   [Pan and tilt](docs/PAN-TILT.md#what-has-been-checked) and
   [Windows](docs/WINDOWS.md#what-has-been-checked). Home has no joystick over
   the live picture for third-party cameras.
+- **Off in the Home app stops only Home.** RTSP and SD recording carry on.
+  The lens can park meanwhile: `./eufyctl ptz camera park on --apply`.
 - Matter and other camera families are outside this release.
 
 ## Documentation

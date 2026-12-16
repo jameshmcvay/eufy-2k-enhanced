@@ -30,8 +30,8 @@ what has been tested and how.
 
 ## Still to test
 
-- Pan and tilt in Home: scenes, automations, the limits and privacy mode on a
-  real camera.
+- Pan and tilt in Home: scenes, automations, the limits and Eufy's privacy mode
+  on a real camera.
 - An installation from Windows with the PC's own Bluetooth adapter.
 - Pairing with Home without the Eufy app (`eufyctl pairing CAMERA direct`,
   new in v1.5): removing a camera from Home and adding it again with the

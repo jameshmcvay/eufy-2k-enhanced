@@ -24,7 +24,7 @@ STEP={'left':(-1,0),'right':(1,0),'up':(0,1),'down':(0,-1)}
 MAX_POSITIONS=8
 SOURCE=ROOT/'rtsp-homekit/ptz'
 DEFAULTS={'name':'Camera lens','left':'Lens left','right':'Lens right','up':'Lens up','down':'Lens down','step_x':'325','step_y':'170'}
-RESULTS={'parked':'The lens is parked: privacy mode is on. Turn the camera on in Home or the Eufy app first.',
+RESULTS={'parked':'The lens is parked because the camera is off. Turn it on in Home, or in the Eufy app if it is off there, and try again.',
          'busy':'The Eufy app or a camera tour is moving the lens. Try again in a moment.',
          'failed':'The motor did not answer.','invalid':'The camera refused the request.'}
 
@@ -140,6 +140,7 @@ if grep -q /data/eufy-ptz/ /system/streaming-v1/boot.sh 2>/dev/null; then echo f
 flag installed {PACKAGE}/enabled
 flag module {RUNTIME}/ptz-control.so
 flag service {RUNTIME}/service/pid
+flag park {KEPT}/park
 echo "failed=$(cat {PACKAGE}/pending 2>/dev/null || echo 0)"
 package=$(md5sum {PACKAGE}/manifest.md5 2>/dev/null || :)
 echo "package=${{package%% *}}"
@@ -154,7 +155,7 @@ cat {KEPT}/config 2>/dev/null || :
     except ValueError:lens={}
     value={'model':target['model'],'supported':target['model']=='T8410P','firmware_ready':raw.get('firmware')=='yes','installed':raw.get('installed')=='yes',
            'running':raw.get('service')=='yes' and lens.get('result') in ('ok','parked','busy'),'parked':lens.get('result')=='parked','waiting_for_reboot':raw.get('installed')=='yes' and raw.get('module')!='yes',
-           'failed_starts':int(raw['failed']) if raw.get('failed','').isdigit() else 0,'paired':raw.get('paired')=='yes','package_id':raw.get('package') or None,
+           'failed_starts':int(raw['failed']) if raw.get('failed','').isdigit() else 0,'paired':raw.get('paired')=='yes','package_id':raw.get('package') or None,'park':raw.get('park')=='yes',
            'lens':lens if lens.get('result')=='ok' else None}
     if config.strip():
         settings=parse(config);value.update(name=settings['name'],buttons={d:settings[d] for d in DIRECTIONS},positions=settings['positions'])
@@ -238,6 +239,14 @@ def unpair(target,ssh,apply):
     return {'camera_changes':True,'setup_code':value['code']}
 
 
+def park(target,ssh,words,apply):
+    require(len(words)==1 and words[0] in ('on','off'),'Say whether the lens parks while the camera is off in Home: park on, or park off.')
+    settings_of(target,ssh)
+    # The module looks for this file every few seconds.
+    if apply:ssh(target,f'set -eu; test -d {KEPT}; test ! -L {KEPT}; '+(f'umask 077; : > {KEPT}/park' if words[0]=='on' else f'rm -f {KEPT}/park')+'; sync')
+    return {'camera_changes':apply,'park':words[0]=='on'}
+
+
 def names(target,ssh,words,apply):
     require(len(words)==4,'Give four names, in this order: left, right, up, down.')
     value=settings_of(target,ssh);value.update(zip(DIRECTIONS,map(label,words)))
@@ -268,12 +277,13 @@ def position(target,ssh,action,words,apply):
 
 
 def configure(target,action,ssh,words=(),steps=1,apply=False,forget=False):
-    require(action in ('names','save','remove','goto') or not words,'This action takes no names.')
+    require(action in ('names','save','remove','goto','park') or not words,'This action takes no names.')
     require(target['model']=='T8410P' or action=='status','Only the Pan & Tilt model (T8410P) has a motor. Nothing changed.')
     if action=='status':return status(target,ssh)
     if action=='enable':return enable(target,ssh,apply)
     if action=='disable':return disable(target,ssh,apply,forget)
     if action=='unpair':return unpair(target,ssh,apply)
+    if action=='park':return park(target,ssh,words,apply)
     if action=='names':return names(target,ssh,words,apply)
     if action in ('save','remove','goto'):return position(target,ssh,action,words,apply)
     if action=='stop':return control(target,ssh,'stop')
@@ -293,10 +303,11 @@ def render(result,camera,action,apply):
             lines=['Pan and tilt in Home: turned off by itself, because the camera did not finish starting twice with it.\nTry again with: '+me+' enable --apply' if result['failed_starts']>=2
                    else 'Pan and tilt in Home: installed, starts with the next reboot: ./eufyctl reboot '+camera+' --apply']
         else:lines=['Pan and tilt in Home: '+('running' if result['running'] else 'not running yet; check again in a minute')]
-        if result['parked']:lines.append('Lens: parked, because the camera is off in Home (privacy mode)')
+        if result['parked']:lines.append('Lens: parked, because the camera is off')
         if result['lens']:lines.append(f"Lens: {result['lens']['x']} across, {result['lens']['y']} up"+(', moving' if result['lens']['moving'] else ''))
         if result.get('buttons'):lines.append('Buttons: '+', '.join(result['buttons'].values()))
         if result.get('positions') is not None:lines.append('Positions: '+(', '.join(p['name'] for p in result['positions']) or 'none; save the current one with: '+me+' save "Door" --apply'))
+        lines.append('While the camera is off in Home: the lens '+('parks' if result.get('park') else 'stays where it is; park it with: '+me+' park on --apply'))
         lines.append('Added to Home' if result['paired'] else 'Not added to Home yet. Setup code: '+result.get('setup_code','unknown'))
         return '\n'.join(lines)
     if action in ('left','right','up','down','goto'):return 'Moving.' if result['moving'] else 'The lens is already there, or at its limit.'
@@ -305,7 +316,7 @@ def render(result,camera,action,apply):
         return {'enable':'Install the pan and tilt package on internal flash; it starts with the next reboot. No firmware write',
                 'disable':'Remove the pan and tilt package'+(' with its Home pairing and saved positions' if result.get('settings_removed') else '; the Home pairing and saved positions are kept'),
                 'unpair':'Forget the Home pairing of the buttons and make a new setup code. Remove the bridge in Home first',
-                'names':'Rename the buttons','save':'Save the current lens position','remove':'Remove the saved position'}[action]+'. Add --apply to do it.'
+                'names':'Rename the buttons','park':'Change whether the lens parks while the camera is off in Home','save':'Save the current lens position','remove':'Remove the saved position'}[action]+'. Add --apply to do it.'
     if action=='enable':
         return ('Pan and tilt installed. Start it with: ./eufyctl reboot '+camera+' --apply\n'
                 'Then in Home: Add Accessory, More options, choose the bridge and enter '+result['setup_code']+'.\n'
@@ -313,4 +324,5 @@ def render(result,camera,action,apply):
     if action=='unpair':return 'Pairing removed. New setup code: '+result['setup_code']
     return {'disable':'Pan and tilt removed. The lens keeps its position; the vendor program drops the module at the next reboot.',
             'names':'Buttons renamed; Home shows it within a minute unless you renamed them there.','save':'Position saved. It appears in Home as its own button within a minute.',
+            'park':'The lens now parks while the camera is off in Home and comes back afterwards.\nOnly the lens: RTSP and SD recording carry on, with sound.' if result.get('park') else 'The lens now stays where it is while the camera is off in Home.',
             'remove':'Position removed.'}[action]
