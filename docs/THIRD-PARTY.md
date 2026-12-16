@@ -17,6 +17,7 @@ images or prebuilt camera binaries are included.
 | [Chrony](https://chrony-project.org/) | Experimental local timekeeping | `installer/clock_build.py`; `CHRONY-COPYING` |
 | [WebRTC](https://webrtc.googlesource.com/src) | Three-band filter-bank adaptation for the optional 48 kHz noise-suppression trial | `rtsp-homekit/research/three_band_filter/upstream.json`; package includes `WEBRTC-LICENSE` and `WEBRTC-PATENTS` |
 | [thingino-dfu](https://github.com/wltechblog/thingino-dfu) | Deferred USB recovery research | `installer/usb_recovery.py`; not a working recovery promise |
+| [MSYS2](https://www.msys2.org/) | Build tools on Windows, installed by `windows/setup.cmd` | Archive pinned there; its packages are current versions signed by MSYS2 |
 
 The builders fetch pinned inputs separately and retain applicable package
 notices where implemented. Before any binary distribution, review every included

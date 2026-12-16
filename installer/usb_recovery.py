@@ -127,9 +127,14 @@ def awake():
     if sys.platform == 'darwin':
         child = subprocess.Popen(['/usr/bin/caffeinate', '-i', '-s', '-w', str(os.getpid())],
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    from host import WINDOWS, keep_awake
+    if WINDOWS:
+        keep_awake(True)
     try:
         yield
     finally:
+        if WINDOWS:
+            keep_awake(False)
         if child is not None and child.poll() is None:
             child.terminate()
             child.wait(timeout=5)

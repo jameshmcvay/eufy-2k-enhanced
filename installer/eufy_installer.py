@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
-"""Owner-operated native streaming installer. macOS/Apple Silicon canary."""
+"""Owner-operated native streaming installer. Runs on Apple Silicon Macs and on Windows through MSYS2."""
 import argparse
 import json
 import os
 from pathlib import Path
-import platform
 import shutil
 import subprocess
 import sys
+import host
 from common import HERE, Stop, require, private_dir, new_state, load, session, lock
 
 def doctor(verbose=True):
-    checks={name: bool(shutil.which(name)) for name in ('node','npm','python3','ssh','ssh-keygen','xcrun','make','mksquashfs','unsquashfs','ffmpeg')}
-    checks['macos_arm64'] = platform.system() == 'Darwin' and platform.machine() == 'arm64'
+    checks={name: bool(shutil.which(name)) for name in host.required_tools()}
+    checks['supported_computer'] = host.supported()
+    checks['private_file_modes'] = not host.WINDOWS or host.private_modes_work(Path.home())
     checks['python_3_12_or_newer'] = sys.version_info >= (3,12)
-    if verbose:print(json.dumps(checks,indent=2))
+    if verbose:
+        print(json.dumps(checks,indent=2))
+        # Only installing a camera needs it, so this alone is no failure here.
+        if all(checks.values()) and host.bluetooth_problem():print(host.bluetooth_problem())
     else:
         from guide import active
         if not active() or not all(checks.values()):
             print('Requirements ready.' if all(checks.values()) else 'Missing requirements: '+', '.join(k for k,v in checks.items() if not v))
-    require(all(checks.values()), 'Install missing prerequisites: Node >=20, Python >=3.12, Xcode command-line tools, squashfs and FFmpeg. Initial canary supports Apple Silicon macOS.')
+    require(all(checks.values()), 'Prerequisites are missing. '+('Run windows\\setup.cmd again; it installs them. ' if host.WINDOWS else 'Install Node >=20, Python >=3.12, Xcode command-line tools, squashfs and FFmpeg. ')+host.requirement())
 
 def main():
     os.umask(0o077)
@@ -63,7 +67,12 @@ def main():
             account=a.account or (session(state).get('credential_account') if (state/'session.json').exists() else None) or 'default'
             args+=['--account',account]
             if (state/'session.json').exists():args+=['--refresh']
-            require(subprocess.run([str(x) for x in args]).returncode==0,'Login did not finish; no camera commands sent.')
+            finished=subprocess.run([str(x) for x in args],env=host.node_environment()).returncode==0
+            if host.WINDOWS:
+                # Node.js cannot set permissions there.
+                for path in state.glob('*.json'):
+                    if not path.is_symlink():path.chmod(0o600)
+            require(finished,'Login did not finish; no camera commands sent.')
         elif a.command=='status':
             from installation_status import describe
             print(json.dumps(describe(state),indent=2))
@@ -76,6 +85,7 @@ def main():
             dispatch(a,state)
 
 if __name__=='__main__':
+    host.localize()
     try:main()
     except KeyboardInterrupt:print('\nInterrupted. Resume from status; do not disconnect camera power during an update.',file=sys.stderr);sys.exit(130)
     except Stop as e:

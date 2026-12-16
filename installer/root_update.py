@@ -167,7 +167,7 @@ def helper_sources():
 
 def helpers(state,record,running=None):
     from build import cache_dir
-    zig=next(state.glob('build-*/zig-aarch64-macos-0.14.1/zig'),None)
+    zig=next((p for p in map(host.zig_path,state.glob('build-*')) if p.exists()),None)
     require(zig is not None,'Built compiler is missing; rebuild preparation.')
     folder=state/'update-tools';folder.mkdir(mode=0o700,exist_ok=True)
     import subprocess
@@ -640,8 +640,8 @@ def lan_mac(host):
     return neighbour_hardware_address(host)
 
 def pings(host):
-    import subprocess
-    return subprocess.run(['ping','-c','1','-t','3',host],capture_output=True).returncode==0
+    from host import ping
+    return ping(host,3)
 
 def verify_stock(target,state,seconds=900,settle=60,probe=None,alive=None,clock=time.time,sleep=time.sleep):
     """Stock firmware has no SSH. Wait for our SSH to go away in the reboot, then for the camera to

@@ -15,6 +15,7 @@ import time
 import uuid
 from common import HERE, Stop, require, load, save, run, sha, session, ipv4, camera_label, neighbour_hardware_address
 from server import Server, package
+import host
 import device
 
 def binding(state):
@@ -31,7 +32,7 @@ def ssh_port_state(camera):
 
 def camera_answers(camera,tries=3):
     # A camera's Wi-Fi can sleep through the first ping after idle.
-    return any(subprocess.run(['ping','-c','1','-t','2',camera],capture_output=True).returncode==0 for _ in range(tries))
+    return any(host.ping(camera) for _ in range(tries))
 
 ABANDON_WAIT=900
 OLDER_ATTEMPT=('This attempt was made before v1.6 and its transfer log cannot show whether the firmware image arrived. '
@@ -191,6 +192,8 @@ def configure(a,state):
           'Bluetooth identity will be checked before the connection test.'))
 
 def helper(state,kind):
+    """The command that starts a Bluetooth helper."""
+    if host.WINDOWS:return [*host.bluetooth_command(),kind]
     folder=state/'helpers';folder.mkdir(exist_ok=True,mode=0o700)
     source=HERE/'assets'/f'ble_{kind}.swift';plist=HERE/'assets'/f'ble_{kind}.plist'
     binary=folder/f'ble_{kind}'
@@ -198,15 +201,25 @@ def helper(state,kind):
     receipt=folder/f'{kind}.json'
     if binary.exists() and receipt.exists():
         r=load(receipt)
-        if r['source']==digest and r['binary']==sha(binary):return binary
+        if r['source']==digest and r['binary']==sha(binary):return [binary]
     run(['xcrun','swiftc','-swift-version','5','-module-cache-path',folder/'module-cache',source,'-o',binary,
          '-Xlinker','-sectcreate','-Xlinker','__TEXT','-Xlinker','__info_plist','-Xlinker',plist],timeout=180)
     save(receipt,{'source':digest,'binary':sha(binary)})
-    return binary
+    return [binary]
+
+def stop_process(process,seconds):
+    """Ask a helper to end, and give it time to set the camera back first."""
+    # Ending a Windows program cannot be announced to it; closing its input is the request there.
+    if host.WINDOWS:
+        try:process.stdin.close()
+        except OSError:pass
+    else:process.terminate()
+    try:process.wait(timeout=seconds)
+    except subprocess.TimeoutExpired:process.kill();process.wait()
 
 def run_ble(args,label,restore):
     """Show the physical prompt only after the native scanner is listening."""
-    process=subprocess.Popen([str(x) for x in args],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+    process=subprocess.Popen([str(x) for x in args],stdin=subprocess.PIPE if host.WINDOWS else None,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
     output=[];events=queue.Queue()
     def reader():
         for line in process.stdout:events.put(line)
@@ -233,18 +246,15 @@ def run_ble(args,label,restore):
                          '▸ Press SYNC on the camera now, for about two seconds.'))
         return subprocess.CompletedProcess(args,process.wait(timeout=5),stdout=b''.join(output),stderr=b'')
     finally:
-        if process.poll() is None:
-            process.terminate()
-            try:process.wait(timeout=15)
-            except subprocess.TimeoutExpired:process.kill();process.wait()
+        if process.poll() is None:stop_process(process,15)
+        if process.stdin:process.stdin.close()
         process.stdout.close()
 
 def ble(state,restore=False):
     s,n=configured(state)
     require(n['ble_name'] and (n.get('ble_uuid') or n.get('ble_name_source')=='cloud_bt_mac'),
             'The selected camera needs a Bluetooth identity from the account or explicit discovery.')
-    binary=helper(state,'domain')
-    args=[binary,'--expected-name',n['ble_name'],'--restore-url',s['cloud_domain'],'--execute']
+    args=[*helper(state,'domain'),'--expected-name',n['ble_name'],'--restore-url',s['cloud_domain'],'--execute']
     if n.get('ble_uuid'):args+=['--address',n['ble_uuid']]
     if restore:args+=['--restore-only']
     else:args+=['--temporary-url',n['server_url'],'--leave-redirected']
@@ -300,8 +310,7 @@ def discover(state):
     target,network=configured(state)
     require(network.get('ble_name_source')=='cloud_bt_mac' and network.get('ble_name'),
             'This account did not provide a Bluetooth identity. Use scan and configure --ble-name/--ble-uuid for the intended camera.')
-    binary=helper(state,'scan')
-    completed=run_ble([binary,'--timeout','60','--expected-name',network['ble_name']],camera_label(target),False)
+    completed=run_ble([*helper(state,'scan'),'--timeout','60','--expected-name',network['ble_name']],camera_label(target),False)
     candidates=[]
     for line in completed.stdout.splitlines():
         try:row=json.loads(line)
@@ -317,14 +326,19 @@ def discover(state):
     save(state/'network.json',network)
     print('Found '+camera_label(target)+'.',flush=True)
 
+def routed_hint(n):
+    """What a router between camera and computer has to let through, or '' when they share a /24."""
+    if n['camera_ip'].rsplit('.',1)[0]==n['host_ip'].rsplit('.',1)[0]:return ''
+    return (f" The camera ({n['camera_ip']}) and this computer ({n['host_ip']}) seem to be in different networks: "
+            f"the router must let the camera open connections to {n['host_ip']}, TCP port {n['port']}.")
+
 class ProbeBluetooth:
     """Keep one BLE connection for a no-firmware probe and its restoration."""
     def __init__(self,state):
         self.state=state;self.target,self.network=configured(state)
         require(self.network.get('ble_name') and (self.network.get('ble_uuid') or self.network.get('ble_name_source')=='cloud_bt_mac'),
                 'The selected camera needs a verified Bluetooth identity.')
-        binary=helper(state,'domain')
-        args=[str(binary),'--expected-name',self.network['ble_name'],'--restore-url',self.target['cloud_domain'],
+        args=[*map(str,helper(state,'domain')),'--expected-name',self.network['ble_name'],'--restore-url',self.target['cloud_domain'],
               '--temporary-url',self.network['server_url'],'--host-controlled','--execute']
         if self.network.get('ble_uuid'):args+=['--address',self.network['ble_uuid']]
         self.previous=load(state/'domain.json') if (state/'domain.json').exists() else None
@@ -404,10 +418,7 @@ class ProbeBluetooth:
         raise Stop('The camera was not set back to Eufy\'s update server yet.' if active() else
                    'Server restoration is unverified. Resume this installation session to restore it before retrying.')
     def close(self):
-        if self.process.poll() is None:
-            self.process.terminate()
-            try:self.process.wait(timeout=15)
-            except subprocess.TimeoutExpired:self.process.kill();self.process.wait()
+        if self.process.poll() is None:stop_process(self.process,15)
         self.reader.join(timeout=1)
         while not self.events.empty():self.receive(timeout=0)
         self.process.stdin.close();self.process.stdout.close()
@@ -448,10 +459,7 @@ class Connection:
                 result.append({'event':r['event']})
         return result
     def close(self):
-        if self.process.poll() is None:
-            self.process.terminate()
-            try:self.process.wait(timeout=3)
-            except subprocess.TimeoutExpired:self.process.kill();self.process.wait()
+        if self.process.poll() is None:stop_process(self.process,3)
 
 def transfer(state,install):
     s,n=configured(state);session(state,fresh=True)
@@ -461,6 +469,7 @@ def transfer(state,install):
             'The account did not supply a Bluetooth identity; discover the selected camera first.')
     pending=load(state/'domain.json') if (state/'domain.json').exists() else {}
     require(not pending.get('restoration_required'),'An earlier redirect is unresolved. Use restore-domain first.')
+    problem=host.bluetooth_problem();require(problem is None,(problem or '')+' Nothing was changed.')
     metadata,files=None,{}
     if install:
         require(not (state/'install-attempt.json').exists(),'An update was already attempted. Verify its outcome; never blindly replay it.')
@@ -496,6 +505,8 @@ def transfer(state,install):
         if message:print(message,flush=True)
     server=Server((n['host_ip'],n['port']),camera=n['camera_ip'],serial=s['station_sn'],metadata=metadata,files=files,on_event=event,version=s['firmware'])
     thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+    if host.WINDOWS:print('If Windows Firewall asks about Python now, allow private networks: the camera fetches its files from this PC.',flush=True)
+    if routed_hint(n):print(routed_hint(n).strip(),flush=True)
     client=None;probe_ble=None;redirect_attempted=False;dispatch_attempted=False
     previous_handler=signal.getsignal(signal.SIGINT)
     def interrupt(signum,frame):
@@ -525,7 +536,7 @@ def transfer(state,install):
                     raise Stop('The camera rejected the update request (code '+str(result['return_code'])+'). Inspect this session before retrying.')
             if install and server.complete.wait(timeout=1):break
             if not install and server.matched.wait(timeout=1):break
-        require(server.matched.is_set(),'No matching updater request observed. Keep power connected; restore the domain before retrying.')
+        require(server.matched.is_set(),'No matching updater request observed. Keep power connected; restore the domain before retrying.'+routed_hint(n)+host.FIREWALL_HINT)
         if install:
             require(server.complete.is_set(),'Firmware transfer not confirmed. Keep power connected; do not repeat the update. Use verify when SSH returns.')
             save(state/'state.json',{'schema':1,'phase':'files_transferred_reboot_unverified'})
@@ -572,8 +583,7 @@ def dispatch(a,state):
     if a.command=='configure':configure(a,state);return
     if a.command=='discover':discover(state);return
     if a.command=='scan':
-        binary=helper(state,'scan')
-        result=run([binary,'--timeout','30'],timeout=40).decode()
+        result=run([*helper(state,'scan'),'--timeout','30'],timeout=40).decode()
         candidates=[json.loads(line) for line in result.splitlines() if line.startswith('{')]
         save(state/'bluetooth-scan.json',candidates)
         for row in candidates:

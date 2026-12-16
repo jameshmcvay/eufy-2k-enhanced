@@ -7,12 +7,14 @@ import sys
 import time
 from common import HERE, Stop, require, new_state, private_dir, load, session, ipv4, camera_label, save
 import guide
+import host as computer
+from host import ping, command_name, WINDOWS, NAME as COMPUTER
 
 RESTORE_TRIES = 3
 
 
 def resume_command(args,state):
-    command=[str(HERE.parent/'eufyctl')]
+    command=[command_name() if WINDOWS else str(HERE.parent/'eufyctl')]
     if getattr(args,'config_dir',None):command+=['--config-dir',str(args.config_dir)]
     command+=['install','--state',str(state)]
     for flag in ('name','account'):
@@ -127,7 +129,7 @@ def wait_for_camera(state,settle=45,steady=5):
     guide.status('Waiting for the camera to be ready again…')
     started=time.monotonic();good=0
     while time.monotonic()-started<240:
-        up=subprocess.run(['ping','-c','1','-t','2',camera],capture_output=True).returncode==0
+        up=ping(camera)
         good=good+1 if up else 0
         if good>=steady and time.monotonic()-started>=settle:return
         time.sleep(2)
@@ -160,7 +162,10 @@ def guided_wizard(args):
     guide.section(1)
     from eufy_installer import doctor
     doctor(verbose=False)
-    guide.done('This Mac has what it needs.')
+    # An interrupted installation may be past the steps that use it.
+    if not getattr(args,'resume',False) and not args.state:
+        problem=computer.bluetooth_problem();require(problem is None,problem)
+    guide.done('This '+COMPUTER+' has what it needs.')
     from pathlib import Path
     from install_resume import choose,register
     registry=getattr(args,'config_dir',Path.home()/'.config/eufyctl')
@@ -256,7 +261,7 @@ def guided_wizard(args):
             with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
                 s.connect((camera,32108));host=s.getsockname()[0] # Routing lookup only; sends no payload.
             host=ipv4(getattr(args,'host_ip',None) or host)
-            guide.detail('Camera at '+camera+', this Mac at '+host+'.')
+            guide.detail('Camera at '+camera+', this '+COMPUTER+' at '+host+'.')
             stage('configure','--camera-ip',camera,'--host-ip',host)
         guide.section(3,'A few minutes. Nothing is sent to the camera.')
         from build_sources import current
@@ -275,7 +280,7 @@ def guided_wizard(args):
         if not network.get('ble_uuid') and network.get('ble_name_source')!='cloud_bt_mac':
             stage('discover')
         from workflow import binding
-        guide.section(4,'It asks this Mac for an update. Nothing is installed.')
+        guide.section(4,'It asks this '+COMPUTER+' for an update. Nothing is installed.')
         probe=load(state/'probe.json') if (state/'probe.json').exists() else {}
         probe_fresh=(probe.get('binding')==binding(state) and probe.get('time',0)>time.time()-3600 and
                      probe.get('firmware_served') is False)
@@ -289,7 +294,7 @@ def guided_wizard(args):
             probe=load(state/'probe.json') if (state/'probe.json').exists() else {}
             require(probe.get('binding')==binding(state) and probe.get('firmware_served') is False,
                     stage_failure(args,state,'The update check'))
-        guide.done('The camera can update from this Mac.')
+        guide.done('The camera can update from this '+COMPUTER+'.')
         domain=load(state/'domain.json')
         require(not domain.get('restoration_required') and
                 (domain.get('restoration_acknowledged') is True or domain.get('persistence_verified') is True),

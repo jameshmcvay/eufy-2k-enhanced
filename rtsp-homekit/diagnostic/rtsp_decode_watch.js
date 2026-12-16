@@ -3,6 +3,8 @@
 // write media or print raw FFmpeg diagnostics (which can contain credentials).
 const fs=require('node:fs');
 const {spawn}=require('node:child_process');
+// Windows has no SIGINT for other programs: kill() would end FFmpeg before its last results.
+const WINDOWS=process.platform==='win32';
 const {performance}=require('node:perf_hooks');
 const {validate}=require('./rtsp_probe');
 const {FrameCrc}=require('./rtsp_framecrc');
@@ -204,12 +206,12 @@ async function main(){
   const frameEvents=process.env.EUFY_FRAME_EVENTS==='1';
   const decodedRecords=new FrameCrc(),packetRecords=new FrameCrc(),audioPacketRecords=new FrameCrc();
   const decodedAudio=new AudioTiming(),packetAudio=new AudioTiming();
-  const child=spawn('ffmpeg',['-hide_banner','-nostdin','-loglevel','repeat+level+info','-xerror','-rtsp_transport','tcp','-i',url,
+  const child=spawn('ffmpeg',['-hide_banner',...(WINDOWS?[]:['-nostdin']),'-loglevel','repeat+level+info','-xerror','-rtsp_transport','tcp','-i',url,
     '-map','0:v:0','-map','0:a:0','-c:v','wrapped_avframe','-enc_time_base:v','1:90000','-fps_mode:v','passthrough',
     '-c:a','pcm_s16le','-af','volumedetect','-f','framecrc','pipe:1',
     ...(packets?['-map','0:v:0','-c:v','copy','-f','framecrc','pipe:3',
       '-map','0:a:0','-c:a','copy','-f','framecrc','pipe:4']:[]),'-nostats'],
-    {stdio:packets?['ignore','pipe','pipe','pipe','pipe']:['ignore','pipe','pipe']});
+    {stdio:[WINDOWS?'pipe':'ignore','pipe','pipe',...(packets?['pipe','pipe']:[])]});
   const elapsed=()=>performance.now()-started;
   function state(){return {elapsed_seconds:Math.round(elapsed())/1000,video_frames:video,...steady.summary(),audio_frames:audio,
     audio_samples:samples,video_stall_seconds:finalStallSeconds(stoppedStall,elapsed(),lastVideo),
@@ -222,7 +224,9 @@ async function main(){
     host_observation:hostClock.summary(),footage_saved:false};}
   // Frames the decoder flushes after the stop request must not hide a stall before it.
   let stoppedStall=null;
-  function stop(why){if(reason)return;reason=why;stoppedStall=elapsed()-lastVideo;child.kill('SIGINT');killTimer=setTimeout(()=>child.kill('SIGKILL'),3000);}
+  function stop(why){if(reason)return;reason=why;stoppedStall=elapsed()-lastVideo;
+    if(WINDOWS)child.stdin.end('q');else child.kill('SIGINT');killTimer=setTimeout(()=>child.kill('SIGKILL'),3000);}
+  child.stdin?.on('error',()=>{}); // Already ended by itself.
   child.stdout.on('data',chunk=>{
     pendingOut+=chunk;let lines=pendingOut.split('\n');pendingOut=lines.pop();
     try{for(const line of lines){const r=decodedRecords.parse(line);if(!r)continue;
