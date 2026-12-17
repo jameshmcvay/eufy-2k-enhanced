@@ -14,9 +14,10 @@ from build_capture_time_module import elf_symbols,verify_layout
 
 SITE=0x5aff24
 # First words of every vendor function the module calls, and the one it is started from up to the return.
-REGIONS=((0x5afe88,180),(0x472b68,64),(0x5aeb5c,64),(0x5ac0f0,64),(0x5ac4cc,64),(0x5ad0ec,64),(0x5ad7e0,64),(0x5afdd0,184),(0x52d638,64),(0x62d0e0,140))
+REGIONS=((0x5afe88,180),(0x472b68,64),(0x5aeb5c,64),(0x5ac0f0,64),(0x5ac4cc,64),(0x5ad0ec,64),(0x5ad7e0,64),(0x5afdd0,184),(0x52d638,64),(0x62d0e0,140),(0x61be10,384),
+         (0x48499c,200),(0x4ae158,1292),(0x4ae664,888),(0x4ae9dc,368))
 IMPORTS={'strcmp','sscanf','fopen','fgets','fclose','readlink','mprotect','cacheflush','write','_exit','socket','bind',
-         'close','unlink','chmod','recvfrom','sendto','poll','memset','memcpy'}
+         'close','unlink','chmod','recvfrom','sendto','poll','pthread_mutex_lock','pthread_mutex_unlock','memset','memcpy'}
 TARGET=['-target','mipsel-linux.3.10-musleabi','-mcpu=mips32r2','-msoft-float']
 SOURCES=('ptz_protocol.h','ptz_move.h','ptz_module.c','ptzd.zig','hap_crypto.zig','mdns.zig','build_ptz.py')
 

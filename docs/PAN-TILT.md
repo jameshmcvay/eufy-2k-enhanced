@@ -7,8 +7,8 @@ Apple Home has no pan and tilt control for third-party cameras, and HomeKit's
 tilt and pan characteristics never show up there for a camera. So the camera
 offers a second, small HomeKit bridge of its own:
 
-- **Four buttons**, left, right, up and down. Each tap moves the lens one step;
-  quick taps add up.
+- **Four buttons**, left, right, up and down. Each tap moves the lens 10
+  degrees, or as far as you choose; quick taps add up.
 - **Saved positions**, up to eight, each with its own button. "Door" or "Crib"
   turns the lens there. Positions also work in scenes, automations and Siri.
 
@@ -34,7 +34,8 @@ code. Home may note that the accessory is not certified.
 ## Use it
 
 ```sh
-./eufyctl ptz camera right --steps 3
+./eufyctl ptz camera step 10 5 --apply      # degrees per tap: left and right, up and down
+./eufyctl ptz camera right 2                # once, to line it up exactly
 ./eufyctl ptz camera save "Door" --apply    # the current lens position
 ./eufyctl ptz camera goto "Door"
 ./eufyctl ptz camera remove "Door" --apply
@@ -58,6 +59,28 @@ The lens then moves to Eufy's own parking place within a few seconds of Off, the
 buttons wait, and it returns when the camera is on again. This also holds after a
 restart. It moves the lens only: RTSP and SD recording still carry on, with
 sound, and show what the parked lens sees.
+
+## Preview picture in Home
+
+Eufy takes a preview picture every 20 seconds, keeps three and gives Home the
+oldest, so the preview runs 40 to 60 seconds behind although Home says "now".
+With this package Home gets the newest one. A new picture is taken right after
+the lens stops, and about every 6 seconds while Home is asking for them. Home
+itself asks about every 10 seconds.
+
+## Microphone level
+
+Eufy's HomeKit part sets the microphone to 50 of 100 at each start, which makes
+it very quiet. This package can hold another level:
+
+```sh
+./eufyctl mic camera                  # show it
+./eufyctl mic camera 80 --apply       # or: default
+```
+
+It applies within seconds to Home, RTSP and SD recordings, and stays after a
+restart. Noise rises too: try 70 to 80 first. Each 2 is 1 dB; 80 measured 16 dB
+louder than 50 in a quiet room.
 
 ## Turn it off
 
@@ -89,6 +112,9 @@ Sources: `rtsp-homekit/ptz/`, `installer/ptz.py`, `installer/assets/ptz_*.sh`.
 | Adding the bridge in the Home app | The same camera, by its owner |
 | Off in Home: no parking unless asked for, RTSP carries on | The same camera |
 | Parking, waiting buttons, return (also when turned on in Home), parking after a restart | The same camera and the emulator |
+| Newest preview picture only, and a new one after a move | The same camera, read from the running program, and the emulator |
+| Extra preview pictures while Home is asking | The same camera, 6 s apart instead of 20, and the emulator |
+| Microphone level 50 to 80 and back, and after a restart | The same camera, measured in the RTSP stream, and the emulator |
 | Every `eufyctl ptz` command | Against that emulated Linux |
 
 Not checked: scenes and automations in the Home app, and limits and Eufy's privacy mode on a real camera.

@@ -413,6 +413,9 @@ def dispatch(a):
         if a.command=='onvif':
             from onvif import configure
             return configure(t,a.action,ssh,rtsp,apply=a.apply,seconds=a.seconds,package=a.package)
+        if a.command=='mic':
+            from microphone import configure
+            return configure(t,ssh,a.level,a.apply)
         if a.command=='ptz':
             from ptz import configure
             return configure(t,a.action,ssh,a.words,a.steps,a.apply,a.forget)

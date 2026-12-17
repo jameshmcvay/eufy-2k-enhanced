@@ -28,6 +28,7 @@ extern int socket(int, int, int), bind(int, const void *, unsigned), close(int),
 extern long recvfrom(int, void *, unsigned, int, void *, unsigned *), sendto(int, const void *, unsigned, int, const void *, unsigned);
 struct pollfd {int fd; short events, revents;};
 extern int poll(struct pollfd *, unsigned long, int);
+extern int pthread_mutex_lock(void *), pthread_mutex_unlock(void *);
 
 /* Vendor program 2.3.2.6. The first words of each function are guarded. */
 #define VENDOR_RUNNING ((const volatile uint8_t *)0xa59eb8)
@@ -50,6 +51,29 @@ extern int poll(struct pollfd *, unsigned long, int);
 /* The vendor program records Home's Off here; the owner's wish to park is an empty file. */
 #define HOME_STATE "/userdata/user_info/homekit_resume.ini"
 #define PARK_WISH "/data/eufy-ptz-state/park"
+/* Microphone level: the vendor's default is 96, but its HomeKit part sets its own, 50, at each
+ * start. The owner's level is a number in a file; without one the HomeKit value applies. */
+#define MICROPHONE_WISH "/data/eufy-ptz-state/microphone"
+#define VENDOR_MICROPHONE ((const volatile int32_t *)0xb38120)
+#define VENDOR_HOME_MICROPHONE ((const volatile uint8_t *)0x10b27df)
+#define vendor_microphone ((int (*)(int))0x61be10)
+/* Preview pictures for Home. The vendor takes one every 20 s, keeps three, and hands out the
+ * oldest, so the preview is 40 to 60 s behind. */
+struct picture {int32_t room, length; void *data; int32_t state, readers; int64_t taken;} __attribute__((packed, aligned(4)));
+struct pictures {
+    int32_t size; struct picture *slots;
+    int32_t oldest, next, free, filled, waiting, closed, count;
+    int64_t asked; /* When Home last asked, or the vendor last started a picture. */
+    uint8_t unused[0x30], mutex[24];
+} __attribute__((packed, aligned(4)));
+_Static_assert(sizeof(struct picture) == 28 && offsetof(struct pictures, asked) == 0x24 &&
+               offsetof(struct pictures, mutex) == 0x5c && sizeof(struct pictures) == 0x74, "Vendor layout");
+#define VENDOR_HOMEKIT_RUNS ((const volatile int32_t *)0xb39af0)
+#define VENDOR_PICTURES ((struct pictures *volatile *)0xb39d18)
+#define VENDOR_PICTURE_SECONDS ((volatile uint8_t *)0x12fc920) /* Counts to 20, then a picture is due. */
+#define vendor_keep_newest ((void (*)(struct pictures *))0x4ae9dc)
+#define PICTURE_EVERY 5000 /* ms, while Home is asking */
+#define PICTURE_ASKING 30000
 #define SAVE_EVENT 0x8a
 #define MSG_DONTWAIT 0x40
 
@@ -124,6 +148,41 @@ static int wants_parking(void) {
     fclose(f);
     return on == 0;
 }
+static void microphone(int *ours) {
+    int level = -1;
+    void *f = fopen(MICROPHONE_WISH, "r");
+    if (f) {
+        char line[16];
+        if (!fgets(line, sizeof(line), f) || sscanf(line, "%d", &level) != 1 || level > 100) level = -1;
+        fclose(f);
+    }
+    if (level < 0) {
+        if (!*ours) return;
+        *ours = 0;
+        level = *VENDOR_HOME_MICROPHONE;
+        if (level > 100) return;
+    } else *ours = 1;
+    if (*VENDOR_MICROPHONE != level) vendor_microphone(level);
+}
+struct preview {int64_t newest, asked; unsigned age, quiet;};
+static void preview(struct preview *seen, unsigned elapsed, int lens_stopped) {
+    struct pictures *all = *VENDOR_PICTURES;
+    if (*VENDOR_HOMEKIT_RUNS <= 0 || !all || all->size < 2 || all->size > 8 || !all->slots) return;
+    pthread_mutex_lock(all->mutex);
+    if (all->filled > 1) vendor_keep_newest(all);
+    int64_t newest = all->filled > 0 && all->oldest >= 0 && all->oldest < all->size ? all->slots[all->oldest].taken : 0;
+    int64_t asked = all->waiting ? 0 : all->asked;
+    pthread_mutex_unlock(all->mutex);
+    if (seen->age < PICTURE_EVERY) seen->age += elapsed;
+    if (seen->quiet < PICTURE_ASKING) seen->quiet += elapsed;
+    if (newest != seen->newest) {seen->newest = newest; seen->age = 0;}
+    if (asked > newest && asked != seen->asked) {seen->asked = asked; seen->quiet = 0;}
+    /* The vendor's own counter takes the picture, so its conditions still apply. */
+    if (lens_stopped || (seen->quiet < PICTURE_ASKING && seen->age >= PICTURE_EVERY)) {
+        seen->age = 0;
+        *VENDOR_PICTURE_SECONDS = 19;
+    }
+}
 static void park(struct ptz_state *state, int wanted) {
     struct ptz_status now, saved = {0};
     int32_t dy = 0;
@@ -149,11 +208,12 @@ static int listen_socket(void) {
 static void *ptz_thread(void *unused) {
     (void)unused;
     struct ptz_state state = {0};
-    int fd = listen_socket(), wanted = 0, before = 0;
-    unsigned round = 0;
+    int fd = listen_socket(), wanted = 0, before = 0, ours = 0;
+    unsigned round = 0, moved = 0;
+    struct preview shown = {0, 0, 0, PICTURE_ASKING};
     while (*VENDOR_RUNNING) {
         struct pollfd waiting = {fd, 1 /* POLLIN */, 0};
-        int ready = poll(&waiting, 1, state.active ? 100 : 500);
+        int wait = state.active ? 100 : 500, ready = poll(&waiting, 1, wait);
         if (ready > 0 && waiting.revents & 1) {
             struct {uint16_t family; char path[108];} peer;
             unsigned length = sizeof(peer);
@@ -170,9 +230,12 @@ static void *ptz_thread(void *unused) {
             int seen = wants_parking();
             if (seen == before) wanted = seen;
             before = seen;
+            microphone(&ours);
         }
         park(&state, wanted);
         if (state.active) advance(&state);
+        preview(&shown, (unsigned)wait, moved && !state.active);
+        moved = state.active;
     }
     return 0;
 }

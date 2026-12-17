@@ -34,7 +34,7 @@ class Machine:
     def __init__(self,app,module,threads=1,executable=VENDOR,damage=None):
         self.motor=Motor();self.output=b'';self.requests=[];self.replies=[];self.clock=0;self.saves=0;self.flip=0;self.notices=0
         self.threads,self.executable=threads,executable;self.exit=None;self.started=[];self.stop=None;self.unknown=set();self.files={}
-        self.home=[];self.wish=True;self.place=(1950,375);self.app_on=1
+        self.home=[];self.wish=True;self.place=(1950,375);self.app_on=1;self.level=None;self.levels=[];self.after=None
         u=self.u=Uc(UC_ARCH_MIPS,UC_MODE_MIPS32|UC_MODE_LITTLE_ENDIAN)
         self.handlers={}
         with open(app,'rb') as f:self.load(ELFFile(f),0)
@@ -89,6 +89,9 @@ class Machine:
             # The vendor's create_thread: note what it would start.
             self.started.append((u.reg_read(UC_MIPS_REG_A0),u.reg_read(UC_MIPS_REG_A1)));self.finish(0);return
         if address in (0x52cd58,0x53045c,0x472cc8):self.finish(0);return # A saved setting, timers, queues.
+        if address==0x85b384:
+            # The audio library's own volume function: device, channel, level.
+            self.levels.append(u.reg_read(UC_MIPS_REG_A2));self.finish(0);return
         if address==0x5ae648:self.finish(0);return # Lens light scene message.
         name=self.handlers.get(address)
         if name:
@@ -109,6 +112,7 @@ class Machine:
         lines={'/proc/self/status':['Name:\tx\n',f'Threads:\t{self.threads}\n'],
                '/proc/self/maps':[f'00400000-00b29000 r-xp 00000000 1f:05 12 {VENDOR}\n'],
                '/data/eufy-ptz-state/park':[] if self.wish else None,
+               '/data/eufy-ptz-state/microphone':None if self.level is None else [self.level],
                '/userdata/user_info/homekit_resume.ini':self.home_file()}.get(self.text(path))
         if lines is None:return 0
         self.files[1]=lines;return 1
@@ -127,6 +131,9 @@ class Machine:
         if f.startswith('Threads'):
             if not text.startswith('Threads:'):return 0
             self.word(a,int(text.split()[1]));return 1
+        if f=='%d':
+            try:self.word(a,int(text));return 1
+            except ValueError:return 0
         if 'camera_onoff' in f:
             assert f==' camera_onoff_status = %d'
             if not text.startswith('camera_onoff_status'):return 0
@@ -144,6 +151,7 @@ class Machine:
         while self.requests and self.requests[0][0]<=self.clock:
             self.u.mem_write(at+6,struct.pack('<H',1));return 1
         self.motor.advance(timeout);self.clock+=timeout
+        if self.after and self.clock-self.began>=self.after[0]:self.level=self.after[1]
         if self.clock>=self.until:self.u.mem_write(0xa59eb8,b'\0')
         return 0
     def c_recvfrom(self,fd,at,n,flags):self.u.mem_write(at,self.requests.pop(0)[1]);return 16
@@ -216,6 +224,24 @@ def main():
     motor.x,motor.y=1200,300;m.word(0x1179088,1);r,log=m.session([],10,off);check('parking waits for a running tour',log==[],log);m.word(0x1179088,0)
     m.app_on=0;r,log=m.session([],10,off);check("off in the Eufy app is left to the vendor",log==[],log);m.app_on=1
     motor.goal=None;r,log=m.session([],20,off);motor.y=500;r,log=m.session([],10,off);check('parks again after something else moved it',motor.y==1100,(motor.y,log))
+    m.home=[];motor.x,motor.y=1200,300;m.word(0xb38120,50);m.u.mem_write(0x10b27df,bytes([50]))
+    m.session([]);check('the microphone is left alone without a level',m.levels==[],m.levels)
+    m.level='80\n';m.session([]);check('the microphone level is set once',m.levels==[80] and m.word(0xb38120)==80,m.levels)
+    m.word(0xb38120,50);m.levels=[];m.session([]);check('and again after HomeKit has set its own',m.levels==[80],m.levels)
+    m.levels=[];m.level='loud\n';m.session([]);m.level='900\n';m.session([]);check('an unusable level changes nothing',m.levels==[],m.levels)
+    m.level='80\n';m.word(0xb38120,50);m.after=(8000,None);m.session([]);check("without the level HomeKit's own returns",m.levels==[80,50],m.levels);m.after=None
+    # Three preview pictures in the vendor's queue; slot 1 is the oldest and slot 0 the newest.
+    queue,slots=SCRATCH+0x4000,SCRATCH+0x4100
+    def preview(asked,requests=(),waiting=0,seconds=3):
+        m.u.mem_write(queue,struct.pack('<9iq',3,slots,1,1,0,3,waiting,1,1,asked)+bytes(0x48))
+        for i,taken in enumerate((60000,20000,40000)):m.u.mem_write(slots+28*i,struct.pack('<iiIiiq',0x40000,9,slots,2,0,taken))
+        m.word(0xb39af0,1);m.word(0xb39d18,queue);m.u.mem_write(0x12fc920,b'\5')
+        m.session(list(requests),seconds);q=struct.unpack('<9i',m.u.mem_read(queue,36));return q[2:6],m.u.mem_read(0x12fc920,1)[0]
+    m.level=None;q,due=preview(59000);check('Home gets the newest preview picture',q==(0,1,2,1),q);check('and no extra ones while it is not asking',due==5,due)
+    q,due=preview(61000,seconds=8);check('a new picture is due soon once Home asks',due==19,due)
+    q,due=preview(61000,waiting=1,seconds=8);check('but not while one is being taken',due==5,due)
+    q,due=preview(59000,[(0,BY,325,0)]);check('and one is due when the lens has stopped',due==19,due)
+    m.word(0xb39af0,0);m.u.mem_write(0x12fc920,b'\5');m.word(queue+20,3);m.session([(0,BY,-325,0)]);check("without Home's service nothing is touched",m.word(queue+20)==3 and m.u.mem_read(0x12fc920,1)==b'\5')
     if m.unknown:print('unsimulated calls returned 0:',' '.join(sorted(m.unknown)))
     raise SystemExit(check.failed)
 

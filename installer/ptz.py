@@ -23,7 +23,8 @@ DIRECTIONS=('left','right','up','down')
 STEP={'left':(-1,0),'right':(1,0),'up':(0,1),'down':(0,-1)}
 MAX_POSITIONS=8
 SOURCE=ROOT/'rtsp-homekit/ptz'
-DEFAULTS={'name':'Camera lens','left':'Lens left','right':'Lens right','up':'Lens up','down':'Lens down','step_x':'325','step_y':'170'}
+DEFAULTS={'name':'Camera lens','left':'Lens left','right':'Lens right','up':'Lens up','down':'Lens down','step_x':'110','step_y':'110'}
+DEGREE=11 # Motor steps, nearly the same on both axes: 3900 across are about 355 degrees.
 RESULTS={'parked':'The lens is parked because the camera is off. Turn it on in Home, or in the Eufy app if it is off there, and try again.',
          'busy':'The Eufy app or a camera tour is moving the lens. Try again in a moment.',
          'failed':'The motor did not answer.','invalid':'The camera refused the request.'}
@@ -158,7 +159,7 @@ cat {KEPT}/config 2>/dev/null || :
            'failed_starts':int(raw['failed']) if raw.get('failed','').isdigit() else 0,'paired':raw.get('paired')=='yes','package_id':raw.get('package') or None,'park':raw.get('park')=='yes',
            'lens':lens if lens.get('result')=='ok' else None}
     if config.strip():
-        settings=parse(config);value.update(name=settings['name'],buttons={d:settings[d] for d in DIRECTIONS},positions=settings['positions'])
+        settings=parse(config);value.update(name=settings['name'],degrees=[round(int(settings[k])/DEGREE) for k in ('step_x','step_y')],buttons={d:settings[d] for d in DIRECTIONS},positions=settings['positions'])
         if not value['paired']:value['setup_code']=settings['code']
     return value
 
@@ -212,7 +213,7 @@ echo installed
     text=ssh(target,f'cat {KEPT}/config 2>/dev/null || :')
     value=parse(text) if text.strip() else new_settings()
     if not text.strip():write_settings(target,ssh,value)
-    return {**plan,'camera_changes':True,'package_id':digest,'setup_code':value['code']}
+    return {**plan,'camera_changes':True,'package_id':digest,'setup_code':value['code'],'paired':current['paired']}
 
 
 def disable(target,ssh,apply,forget):
@@ -254,6 +255,18 @@ def names(target,ssh,words,apply):
     return {'camera_changes':apply,'buttons':{d:value[d] for d in DIRECTIONS}}
 
 
+def degrees(word):
+    require(word.isdigit() and 1<=int(word)<=90,'Give whole degrees, 1 to 90.')
+    return int(word)*DEGREE
+
+
+def step(target,ssh,words,apply):
+    require(1<=len(words)<=2,'Give the degrees per tap for left and right, and if you like for up and down: step 10, or step 10 5.')
+    value=settings_of(target,ssh);value.update(zip(('step_x','step_y'),(str(degrees(w)) for w in words)))
+    if apply:write_settings(target,ssh,value)
+    return {'camera_changes':apply,'degrees':[round(int(value[k])/DEGREE) for k in ('step_x','step_y')]}
+
+
 def position(target,ssh,action,words,apply):
     require(len(words)==1,'Give one position name; put names with spaces in quotes.')
     name=label(words[0]);value=settings_of(target,ssh);items=value['positions']
@@ -277,17 +290,21 @@ def position(target,ssh,action,words,apply):
 
 
 def configure(target,action,ssh,words=(),steps=1,apply=False,forget=False):
-    require(action in ('names','save','remove','goto','park') or not words,'This action takes no names.')
+    require(action in ('names','save','remove','goto','park','step',*STEP) or not words,'This action takes no names.')
     require(target['model']=='T8410P' or action=='status','Only the Pan & Tilt model (T8410P) has a motor. Nothing changed.')
     if action=='status':return status(target,ssh)
     if action=='enable':return enable(target,ssh,apply)
     if action=='disable':return disable(target,ssh,apply,forget)
     if action=='unpair':return unpair(target,ssh,apply)
     if action=='park':return park(target,ssh,words,apply)
+    if action=='step':return step(target,ssh,words,apply)
     if action=='names':return names(target,ssh,words,apply)
     if action in ('save','remove','goto'):return position(target,ssh,action,words,apply)
     if action=='stop':return control(target,ssh,'stop')
     require(1<=steps<=12,'Use 1 to 12 steps.');value=settings_of(target,ssh);x,y=STEP[action]
+    if words:
+        require(len(words)==1 and steps==1,'Give one number of degrees, or --steps.');far=degrees(words[0])
+        return control(target,ssh,'by',x*far,y*far)
     return control(target,ssh,'by',x*steps*int(value['step_x']),y*steps*int(value['step_y']))
 
 
@@ -306,6 +323,7 @@ def render(result,camera,action,apply):
         if result['parked']:lines.append('Lens: parked, because the camera is off')
         if result['lens']:lines.append(f"Lens: {result['lens']['x']} across, {result['lens']['y']} up"+(', moving' if result['lens']['moving'] else ''))
         if result.get('buttons'):lines.append('Buttons: '+', '.join(result['buttons'].values()))
+        if result.get('degrees'):lines.append('One tap: {} degrees left or right, {} up or down'.format(*result['degrees']))
         if result.get('positions') is not None:lines.append('Positions: '+(', '.join(p['name'] for p in result['positions']) or 'none; save the current one with: '+me+' save "Door" --apply'))
         lines.append('While the camera is off in Home: the lens '+('parks' if result.get('park') else 'stays where it is; park it with: '+me+' park on --apply'))
         lines.append('Added to Home' if result['paired'] else 'Not added to Home yet. Setup code: '+result.get('setup_code','unknown'))
@@ -316,13 +334,14 @@ def render(result,camera,action,apply):
         return {'enable':'Install the pan and tilt package on internal flash; it starts with the next reboot. No firmware write',
                 'disable':'Remove the pan and tilt package'+(' with its Home pairing and saved positions' if result.get('settings_removed') else '; the Home pairing and saved positions are kept'),
                 'unpair':'Forget the Home pairing of the buttons and make a new setup code. Remove the bridge in Home first',
-                'names':'Rename the buttons','park':'Change whether the lens parks while the camera is off in Home','save':'Save the current lens position','remove':'Remove the saved position'}[action]+'. Add --apply to do it.'
+                'names':'Rename the buttons','step':'Make one tap {} degrees left or right and {} up or down'.format(*result.get('degrees',(0,0))),'park':'Change whether the lens parks while the camera is off in Home','save':'Save the current lens position','remove':'Remove the saved position'}[action]+'. Add --apply to do it.'
     if action=='enable':
-        return ('Pan and tilt installed. Start it with: ./eufyctl reboot '+camera+' --apply\n'
-                'Then in Home: Add Accessory, More options, choose the bridge and enter '+result['setup_code']+'.\n'
-                'Put the buttons in the same room as the camera to have them beside the live picture.')
+        return ('Pan and tilt installed. Start it with: ./eufyctl reboot '+camera+' --apply'
+                +('' if result['paired'] else '\nThen in Home: Add Accessory, More options, choose the bridge and enter '+result['setup_code']+'.\n'
+                'Put the buttons in the same room as the camera to have them beside the live picture.'))
     if action=='unpair':return 'Pairing removed. New setup code: '+result['setup_code']
     return {'disable':'Pan and tilt removed. The lens keeps its position; the vendor program drops the module at the next reboot.',
             'names':'Buttons renamed; Home shows it within a minute unless you renamed them there.','save':'Position saved. It appears in Home as its own button within a minute.',
             'park':'The lens now parks while the camera is off in Home and comes back afterwards.\nOnly the lens: RTSP and SD recording carry on, with sound.' if result.get('park') else 'The lens now stays where it is while the camera is off in Home.',
+            'step':'One tap now moves the lens {} degrees left or right and {} up or down, within a minute.'.format(*result.get('degrees',(0,0))),
             'remove':'Position removed.'}[action]
