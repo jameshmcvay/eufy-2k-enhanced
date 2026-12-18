@@ -54,6 +54,23 @@ done
 echo "$valid"
 printf 'startup_archive='
 case "$key" in ''|*[!a-z0-9-]*) echo no;; *) if test -d "$state/recovery-startup-$key" && test ! -L "$state/recovery-startup-$key"; then echo yes; else echo no; fi;; esac
+# Retry finishes claims only in the archive a live marker names, and only in one archive.
+printf 'startup_claim='; claim=no; dir=
+for path in "$state"/recovery-startup-*/.claim-*; do
+ test -e "$path" || test -L "$path" || continue
+ test -z "$dir" || test "$dir" = "${path%/.claim-*}" || claim=conflict
+ dir=${path%/.claim-*}; test "$claim" = conflict || claim=yes
+ # Only a claim retry can settle: a marker name, its archived copy, an earlier boot's archive.
+ name=${path##*/.claim-}
+ case "$name" in boot-pending|tuning-boot-pending|recording-boot-pending|capture-boot-pending) ;; *) claim=conflict;; esac
+ test -f "$path" && test ! -L "$path" && test -f "$dir/$name" && test ! -L "$dir/$name" && test ! -L "$dir" || claim=conflict
+ test "${dir##*/recovery-startup-}" != "$(cat /proc/sys/kernel/random/boot_id)" || claim=conflict
+ case "${dir##*/recovery-startup-}" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) claim=conflict;; esac
+ # A marker recreated after the claim: retry refuses both together.
+ test ! -e "$state/$name" && test ! -L "$state/$name" || claim=conflict
+done
+if test "$claim" = yes && test -n "$key" && test "$dir" != "$state/recovery-startup-$key"; then claim=conflict; fi
+echo "$claim"
 printf 'trial='; if test -e "$state/trial" || test -L "$state/trial"; then echo yes; else echo no; fi
 printf 'enabled='; if test -f "$state/enabled" && test ! -L "$state/enabled" && test ! -e "$state/disabled" && test ! -L "$state/disabled"; then echo yes; else echo no; fi
 printf 'other_pending='; if test -e "$state/boot-pending" || test -L "$state/boot-pending" || test -e "$state/trial" || test -L "$state/trial"; then echo yes; else echo no; fi
@@ -79,7 +96,7 @@ echo "$related"
 '''
 KEYS={'version','configured','selection','selection_status','driver','recording','codec','timing',
       'enabled','other_pending','requests','tuning_pending','recording_pending','capture_pending','related_pending',
-      'startup','boot_id','failed_boot','capture_failed_boot','archived_capture','trial','startup_archive','markers_valid'}
+      'startup','boot_id','failed_boot','capture_failed_boot','archived_capture','trial','startup_archive','markers_valid','startup_claim'}
 
 
 def validate(action, apply):
@@ -103,6 +120,7 @@ def status(target, ssh):
     for key,values in choices.items():require(rows[key] in values,'Unrecognized streaming profile state: '+key)
     for key in ('enabled','other_pending','requests','related_pending','trial','startup_archive','markers_valid'):
         require(rows[key] in ('yes','no'),'Invalid streaming profile flag.')
+    require(rows['startup_claim'] in ('yes','no','conflict'),'Invalid streaming profile flag.')
     for key in ('tuning_pending','recording_pending','capture_pending'):
         require(rows[key] in ('none','current','previous'),'Invalid streaming startup state.')
     import re
@@ -111,12 +129,16 @@ def status(target, ssh):
     supported=rows['version']=='1'
     configured='steady20' if rows['configured']=='steady20-v1' else 'off'
     compatible=rows['recording']=='plain' and rows['codec']=='h265' and rows['timing'] in ('rtsp','video') and rows['enabled']=='yes'
-    pending=any(rows[key]!='none' for key in ('tuning_pending','recording_pending','capture_pending')) or rows['other_pending']=='yes'
+    # A marker a retry moved aside but a power cut kept it from checking still counts until it is settled.
+    claim=rows['startup_claim']!='no'
+    # The firmware sees only live markers, so a claim blocks changes but does not predict a fallback.
+    fallback=any(rows[key]!='none' for key in ('tuning_pending','recording_pending','capture_pending')) or rows['other_pending']=='yes'
+    pending=fallback or claim
     active=rows['selection']=='steady20-v1' and rows['driver']=='empty-v1'
-    next_rate=20 if supported and configured=='steady20' and compatible and not pending else 25
+    next_rate=20 if supported and configured=='steady20' and compatible and not fallback else 25
     reason='steady20' if next_rate==20 else 'standard-profile'
     # Startup fallback and diagnostics do not promise the normal profile's rate.
-    if pending:next_rate=None;reason='startup-fallback'
+    if fallback:next_rate=None;reason='startup-fallback'
     elif rows['enabled']=='no':next_rate=None;reason='streaming-disabled'
     elif rows['requests']=='yes':next_rate=None;reason='diagnostic-override'
     # Every retry kind needs each marker to be a whole boot ID.
@@ -137,12 +159,14 @@ def status(target, ssh):
     # Any other fallback left by an earlier boot, whatever the saved settings.
     markers=[rows[key] for key in ('tuning_pending','recording_pending','capture_pending')]
     master=rows['failed_boot']
-    stale=(supported and rows['enabled']=='yes' and rows['markers_valid']=='yes'
+    stale=(supported and rows['enabled']=='yes' and rows['markers_valid']=='yes' and rows['startup_claim']!='conflict'
            and rows['trial']=='no' and rows['requests']=='no' and re.fullmatch(uuid,rows['boot_id']) is not None
            and 'current' not in markers and master!=rows['boot_id']
-           and ('previous' in markers or master!='absent'))
+           and ('previous' in markers or master!='absent' or claim))
     # A start-up retry this boot already began finishes as one; it never turns into a profile save.
-    if stale and rows['startup_archive']=='yes':retry_ready=legacy_retry=False
+    if stale and (rows['startup_archive']=='yes' or claim):retry_ready=legacy_retry=False
+    # Claims in an archive retry would not use block every retry kind until someone looks.
+    if rows['startup_claim']=='conflict':retry_ready=legacy_retry=False
     startup_retry=stale and not retry_ready and not legacy_retry
     kind='steady20' if retry_ready else 'legacy' if legacy_retry else 'startup' if startup_retry else None
     return {'supported':supported,'configured':configured,'boot_selected':rows['selection'],
@@ -167,9 +191,26 @@ for path in /userdata/user_info/.eufy-rtsp-config-lock /userdata/user_info/.eufy
  test ! -e "$path" && test ! -L "$path" || exit 1
 done
 umask 077
-mkdir "$state/.recording-config-lock"
+# A lock from an earlier boot was abandoned by a power cut: no command outlives a reboot.
+# One with no boot ID (older installers, or mid-creation) still refuses.
+# Both must be whole boot IDs: an empty or partial file is a lock still being taken.
+now=$(cat /proc/sys/kernel/random/boot_id)
+case "$now" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) exit 1;; esac
+if test -d "/data/eufy-streaming/.recording-config-lock" && test ! -L "/data/eufy-streaming/.recording-config-lock" && test -f "/data/eufy-streaming/.recording-config-lock/boot" && test ! -L "/data/eufy-streaming/.recording-config-lock/boot" && test "$(wc -c < "/data/eufy-streaming/.recording-config-lock/boot")" -eq 37; then
+ was=$(cat "/data/eufy-streaming/.recording-config-lock/boot")
+ # Clear it under a brief second lock, checking again inside: two commands that both saw the
+ # old lock must not both clear it, or one would clear the other's new lock.
+ case "$was" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) if test "$was" != "$now" && mkdir "/data/eufy-streaming/.recording-config-reclaim" 2>/dev/null; then
+  if test "$(cat "/data/eufy-streaming/.recording-config-lock/boot" 2>/dev/null)" = "$was"; then rm "/data/eufy-streaming/.recording-config-lock/boot" && rmdir "/data/eufy-streaming/.recording-config-lock" || :; fi
+  rmdir "/data/eufy-streaming/.recording-config-reclaim"
+ fi;; esac
+fi
+mkdir "/data/eufy-streaming/.recording-config-lock"
 file=
-trap 'test -z "$file" || rm -f "$file"; rmdir "$state/.recording-config-lock"' EXIT
+trap 'test -z "$file" || rm -f "$file"; rm -f "/data/eufy-streaming/.recording-config-lock/boot" "/data/eufy-streaming/.recording-config-lock/.boot"; rmdir "/data/eufy-streaming/.recording-config-lock"' EXIT
+# Written aside and moved in, so the boot file is never seen part-written.
+printf '%s\n' "$now" > "/data/eufy-streaming/.recording-config-lock/.boot"
+mv "/data/eufy-streaming/.recording-config-lock/.boot" "/data/eufy-streaming/.recording-config-lock/boot"
 exact() { test -f "$1" && test ! -L "$1" && test "$(wc -c < "$1")" -eq "$((${#2}+1))" && test "$(cat "$1")" = "$2"; }
 exact "$package/tuning-profile-version" 1
 exact "$package/capture-priority-version" 1
@@ -286,9 +327,23 @@ key=
 for name in boot-pending tuning-boot-pending recording-boot-pending capture-boot-pending; do
  if test -f "$state/$name" && test ! -L "$state/$name" && test "$(wc -c < "$state/$name")" -le 64; then key=$(cat "$state/$name"); break; fi
 done
+# With no marker left, a claim a power cut interrupted names the archive.
+if test -z "$key"; then
+ for path in "$state"/recovery-startup-*/.claim-*; do
+  test -e "$path" || test -L "$path" || continue
+  dir=${path%/.claim-*}; name=${dir##*/recovery-startup-}
+  test -z "$key" || test "$key" = "$name" || exit 1
+  case "$name" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) exit 1;; esac
+  key=$name
+ done
+fi
 case "$key" in ''|*[!a-z0-9-]*) exit 1;; esac
 test "$key" != @BOOT@
 archive="$state/recovery-startup-$key"
+for path in "$state"/recovery-startup-*/.claim-*; do
+ test -e "$path" || test -L "$path" || continue
+ test "${path%/.claim-*}" = "$archive" || exit 1
+done
 test ! -L "$archive"
 if test -e "$archive"; then test -d "$archive"; else mkdir "$archive"; fi
 # Byte for byte: command substitution would drop trailing newlines.
@@ -309,6 +364,7 @@ settle() {
  sync
  exit 1
 }
+found=
 # Refuse unexpected archive content; do not reuse another operation's folder.
 for path in "$archive"/* "$archive"/.[!.]* "$archive"/..?*; do
  if test -e "$path" || test -L "$path"; then
@@ -318,7 +374,7 @@ for path in "$archive"/* "$archive"/.[!.]* "$archive"/..?*; do
     case "$name" in @NAMES@) ;; *) exit 1;; esac
     test -f "$path" && test ! -L "$path" && test -f "$archive/$name" && test ! -L "$archive/$name" || exit 1
     test ! -e "$state/$name" && test ! -L "$state/$name" || exit 1
-    settle "$name";;
+    settle "$name"; found=1;;
    *) exit 1;; esac
  fi
 done
@@ -331,7 +387,6 @@ keep() {
  mv "$file" "$archive/$1"
  file=
 }
-found=
 for name in @MARKERS@; do
  test ! -L "$state/$name" || exit 1
  test -e "$state/$name" || continue

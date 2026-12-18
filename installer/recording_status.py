@@ -200,9 +200,26 @@ test ! -L "$state/recording-mode"
 test ! -L "$state/recording-boot-pending"
 (cd /system/streaming-v1 && md5sum -c manifest.md5 >/dev/null)
 umask 077
-mkdir "$state/.recording-config-lock"
+# A lock from an earlier boot was abandoned by a power cut: no command outlives a reboot.
+# One with no boot ID (older installers, or mid-creation) still refuses.
+# Both must be whole boot IDs: an empty or partial file is a lock still being taken.
+now=$(cat /proc/sys/kernel/random/boot_id)
+case "$now" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) exit 1;; esac
+if test -d "/data/eufy-streaming/.recording-config-lock" && test ! -L "/data/eufy-streaming/.recording-config-lock" && test -f "/data/eufy-streaming/.recording-config-lock/boot" && test ! -L "/data/eufy-streaming/.recording-config-lock/boot" && test "$(wc -c < "/data/eufy-streaming/.recording-config-lock/boot")" -eq 37; then
+ was=$(cat "/data/eufy-streaming/.recording-config-lock/boot")
+ # Clear it under a brief second lock, checking again inside: two commands that both saw the
+ # old lock must not both clear it, or one would clear the other's new lock.
+ case "$was" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) if test "$was" != "$now" && mkdir "/data/eufy-streaming/.recording-config-reclaim" 2>/dev/null; then
+  if test "$(cat "/data/eufy-streaming/.recording-config-lock/boot" 2>/dev/null)" = "$was"; then rm "/data/eufy-streaming/.recording-config-lock/boot" && rmdir "/data/eufy-streaming/.recording-config-lock" || :; fi
+  rmdir "/data/eufy-streaming/.recording-config-reclaim"
+ fi;; esac
+fi
+mkdir "/data/eufy-streaming/.recording-config-lock"
 file=
-trap 'test -z "$file" || rm -f "$file"; rmdir "$state/.recording-config-lock"' EXIT
+trap 'test -z "$file" || rm -f "$file"; rm -f "/data/eufy-streaming/.recording-config-lock/boot" "/data/eufy-streaming/.recording-config-lock/.boot"; rmdir "/data/eufy-streaming/.recording-config-lock"' EXIT
+# Written aside and moved in, so the boot file is never seen part-written.
+printf '%s\n' "$now" > "/data/eufy-streaming/.recording-config-lock/.boot"
+mv "/data/eufy-streaming/.recording-config-lock/.boot" "/data/eufy-streaming/.recording-config-lock/boot"
 test ! -L "$state/video-codec"
 if test '@MODE@' = native && test -e "$state/video-codec"; then
  test "$(cat "$state/video-codec")" = h264
@@ -240,7 +257,31 @@ mv "$file" "$state/recording-clips"
     if clips is not None:require(after['clips_configured']==clips,'Clip mode readback differs; inspect before rebooting.')
     require(after['configured']==action,'Recording format readback differs; inspect before rebooting.')
     if retention is not None:require(after['retention_configured']==retention,'Retention readback differs; inspect before rebooting.')
-    return {**plan,'camera_changes':True,'saved_verified':True,'running_process_untouched':True}
+    result={**plan,'camera_changes':True,'saved_verified':True,'running_process_untouched':True}
+    # The format is saved, but a timing marker an earlier boot left keeps timing off until it is cleared.
+    try:
+        capture=ssh(target,'p=/data/eufy-streaming/capture-boot-pending; if test -e "$p" || test -L "$p"; then '
+                    'if test -f "$p" && test "$(wc -c < "$p")" -le 64 && test "$(cat "$p")" = "$(cat /proc/sys/kernel/random/boot_id)"; then echo current; else echo previous; fi; '
+                    'else echo none; fi').strip()
+    except Stop:
+        # The save is verified; only this advisory check failed.
+        result['next_step']='Saved, but the check for a timing marker an earlier boot left did not finish. Run profile <camera> before rebooting.'
+        return result
+    if capture=='previous':
+        import tuning
+        try:profile=tuning.status(target,ssh)
+        except Stop:profile=None
+        result['startup_fallback_remains']='timing'
+        # timing off discards the saved timing mode, so suggest it only on firmware without profile retry.
+        if profile is None:step='Run profile <camera> to see how to clear it.'
+        # A steady20 retry saves steady20; with the profile off that would change the owner's choice.
+        elif profile['retry_kind']=='startup' or (profile['retry_available'] and profile['configured']=='steady20'):
+            step='Clear it with profile <camera> retry --apply, then reboot.'
+        elif profile['supported']:step='Retry cannot clear it yet; run profile <camera> to see why.'
+        else:step=('Clear it with timing <camera> off --apply. To keep timing, run timing <camera> rtsp --apply, '
+                   'reboot into the trial, check it, then run timing <camera> persist --apply.')
+        result['next_step']='An earlier boot left its timing start-up marker, so timing stays off and recording may fall back. '+step
+    return result
 
 # The owned Home sender admits only a timed launch, so plain recording needs retained timing.
 TIMING_NEEDED="""if test -e /system/streaming-v1/home-sender-owned.so && case "$(cat /data/eufy-streaming/capture-mode 2>/dev/null || :)" in rtsp|video) false;; *) true;; esac; then echo timing; else echo ok; fi"""

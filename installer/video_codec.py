@@ -62,9 +62,26 @@ test ! -e /userdata/user_info/.eufy-motion-lock
 test ! -L "$state/video-codec"
 (cd /system/streaming-v1 && md5sum -c manifest.md5 >/dev/null)
 umask 077
-mkdir "$state/.recording-config-lock"
+# A lock from an earlier boot was abandoned by a power cut: no command outlives a reboot.
+# One with no boot ID (older installers, or mid-creation) still refuses.
+# Both must be whole boot IDs: an empty or partial file is a lock still being taken.
+now=$(cat /proc/sys/kernel/random/boot_id)
+case "$now" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) exit 1;; esac
+if test -d "/data/eufy-streaming/.recording-config-lock" && test ! -L "/data/eufy-streaming/.recording-config-lock" && test -f "/data/eufy-streaming/.recording-config-lock/boot" && test ! -L "/data/eufy-streaming/.recording-config-lock/boot" && test "$(wc -c < "/data/eufy-streaming/.recording-config-lock/boot")" -eq 37; then
+ was=$(cat "/data/eufy-streaming/.recording-config-lock/boot")
+ # Clear it under a brief second lock, checking again inside: two commands that both saw the
+ # old lock must not both clear it, or one would clear the other's new lock.
+ case "$was" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) if test "$was" != "$now" && mkdir "/data/eufy-streaming/.recording-config-reclaim" 2>/dev/null; then
+  if test "$(cat "/data/eufy-streaming/.recording-config-lock/boot" 2>/dev/null)" = "$was"; then rm "/data/eufy-streaming/.recording-config-lock/boot" && rmdir "/data/eufy-streaming/.recording-config-lock" || :; fi
+  rmdir "/data/eufy-streaming/.recording-config-reclaim"
+ fi;; esac
+fi
+mkdir "/data/eufy-streaming/.recording-config-lock"
 file=
-trap 'test -z "$file" || rm -f "$file"; rmdir "$state/.recording-config-lock"' EXIT
+trap 'test -z "$file" || rm -f "$file"; rm -f "/data/eufy-streaming/.recording-config-lock/boot" "/data/eufy-streaming/.recording-config-lock/.boot"; rmdir "/data/eufy-streaming/.recording-config-lock"' EXIT
+# Written aside and moved in, so the boot file is never seen part-written.
+printf '%s\n' "$now" > "/data/eufy-streaming/.recording-config-lock/.boot"
+mv "/data/eufy-streaming/.recording-config-lock/.boot" "/data/eufy-streaming/.recording-config-lock/boot"
 if test '@CODEC@' = h265; then
  test ! -L "$state/recording-mode"
  test "$(cat "$state/recording-mode")" = plain

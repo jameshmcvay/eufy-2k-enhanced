@@ -282,12 +282,15 @@ def main():
             if not result['supported']:print('Selectable codecs require a firmware update.')
     elif a.command=='recording' and not a.json:
         label='unencrypted MP4' if result['format']=='plain' else 'native Eufy recording'
-        if result['camera_changes']:print('Saved '+label+'. Apply with: ./eufyctl reboot '+a.camera+' --apply')
+        # With a next step, rebooting first would boot into the fallback that step clears.
+        if result['camera_changes'] and result.get('next_step'):print('Saved '+label+'. Before rebooting:')
+        elif result['camera_changes']:print('Saved '+label+'. Apply with: ./eufyctl reboot '+a.camera+' --apply')
         else:print('Select '+label+' for the next reboot. Add --apply to save this setting.')
         if result.get('retention')=='oldest':print('Retention: delete oldest managed MP4 segments when space is low. Existing flat and Eufy recordings are preserved.')
         elif result.get('retention')=='off':print('Retention: stop recording when space is low.')
         if result.get('clips')=='events':print('Clips: only around motion, in Camera00 on the card. Each starts about 5 s before the motion and ends 10 s after it.')
         elif result.get('clips')=='continuous':print('Clips: all the time, in video/continue on the card.')
+        if result.get('next_step'):print(result['next_step'].replace('<camera>',a.camera))
         if result.get('changes'):
             print('With the vendor recorder this camera also changes:')
             for line in result['changes']:print('  - '+line)
