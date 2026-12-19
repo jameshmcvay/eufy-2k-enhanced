@@ -98,6 +98,10 @@ def main():
     talk=sub.add_parser('talk',help='Inspect or save the HomeKit Talk setting')
     talk.add_argument('camera');talk.add_argument('action',nargs='?',default='status',choices=['status','on','off'])
     talk.add_argument('--apply',action='store_true',help='Save the Talk setting for the next normal reboot')
+    mic=sub.add_parser('mic',help='Show or save the microphone level for Home, RTSP and SD recordings')
+    mic.add_argument('camera');mic.add_argument('level',nargs='?',help='0 to 100')
+    mic.add_argument('--apply',action='store_true',help='Save the level for the next normal reboot')
+    mic.add_argument('--json',action='store_true',help='Print structured output')
     pairing=sub.add_parser('pairing',help='Inspect or save how Home pairs: through the Eufy app, or directly',
                            epilog='direct lets Home pair with the code on the camera while it is bound to a Eufy account; the Eufy app is not needed.')
     pairing.add_argument('camera');pairing.add_argument('action',nargs='?',default='status',choices=['status','direct','eufy'])
@@ -205,6 +209,9 @@ def main():
     if a.command in ('status','list') and not a.json:
         from display import render
         print(render(a.command,result))
+    elif a.command=='mic' and not a.json:
+        from microphone import render
+        print(render(result,a.camera))
     elif a.command=='onvif' and a.action=='status' and not a.json:
         from display import render
         print(render('onvif',dict(result,camera=a.camera)))

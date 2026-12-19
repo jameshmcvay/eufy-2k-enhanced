@@ -70,6 +70,23 @@ was unavailable. Higher-rate Home live sound, new HSV clips and
 physical audio/video synchronization still need owner confirmation. Returning
 to native mode restores the normal 16 kHz audio profile.
 
+## Microphone level
+
+Eufy's HomeKit code stores a microphone volume, 100 until a HomeKit app has
+changed it, and applies it at every start to Home, RTSP and SD recordings.
+Apple's Home app does not show that volume. This reads and changes it:
+
+```sh
+./eufyctl mic CAMERA                  # running and stored level
+./eufyctl mic CAMERA 80 --apply       # 0 to 100, from the next reboot
+```
+
+It changes one byte in the program's own HomeKit store and leaves the pairing
+keys beside it alone; they never leave the camera. It refuses a store that does
+not look as expected, and there is nothing to change while no volume is stored.
+Each 2 is 1 dB, and noise rises with it. On one T8410P, 80 measured 16 dB louder
+than 50 in a quiet room. A level of 100 that is still quiet has another cause.
+
 ## Where clips go
 
 One mode at a time, saved with `--clips` and applied at the next reboot:

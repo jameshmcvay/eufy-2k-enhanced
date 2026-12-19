@@ -425,6 +425,9 @@ def dispatch(a):
         if a.command=='talk':
             from talk import configure
             return configure(t,a.action,ssh,apply=a.apply)
+        if a.command=='mic':
+            from microphone import configure
+            return configure(t,ssh,a.level,apply=a.apply)
         if a.command=='pairing':
             from pairing import configure
             return configure(t,a.action,ssh,apply=a.apply)
