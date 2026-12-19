@@ -1,7 +1,7 @@
 # Eufy 2K Enhanced
 
-Custom firmware for the Eufy Indoor Cam 2K, and a Mac command-line tool that
-installs and runs it. Everything happens on the camera: there is no bridge
+Custom firmware for the Eufy Indoor Cam 2K, and a command-line tool for Mac and
+Windows that installs and runs it. Everything happens on the camera: there is no bridge
 box and no server to keep running.
 
 **Release `v1.4.1-installer`, 2 December 2026.** Built on Eufy's 2.3.2.6 firmware
@@ -40,7 +40,7 @@ On the camera:
 - **ONVIF discovery and motion events** for network recorders, driven by the
   camera's own motion detector.
 
-From your Mac:
+From your Mac or PC:
 
 - **One command for everything.** `eufyctl` installs the firmware and sets
   the RTSP login, motion detection, resolution, picture quality, codec,
@@ -72,7 +72,11 @@ the camera itself; a matching product name is not enough.
 
 ## Get started
 
-You need a **Mac, Apple Silicon or Intel,** with Python 3.12+, Node.js 20+, the Xcode
+**On Windows**, run `windows\setup.cmd` once and then
+`.\eufyctl.cmd install --name camera`; see [Windows](docs/WINDOWS.md). One
+camera has been installed from Windows so far.
+
+**On a Mac**, Apple Silicon or Intel, you need Python 3.12+, Node.js 20+, the Xcode
 command-line tools, OpenSSH, Make, SquashFS tools and FFmpeg. The first
 installation also needs the camera owner's Eufy account, the camera's SYNC
 button, reliable power and a healthy microSD card. An Intel Mac builds the same

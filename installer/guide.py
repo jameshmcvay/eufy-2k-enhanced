@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import sys
 
 TITLES = ('Check this Mac', 'Sign in', 'Build the firmware', 'Check the camera', 'Install',
@@ -151,7 +152,7 @@ def intro(lines, prompt=True):
     _out('\n' + '\n'.join(lines) + '\n')
     if pages() and prompt:
         try:
-            input('\n' + _style('2', 'Press Enter to start. Ctrl-T shows details at any time.') + ' ')
+            input('\n' + _style('2', 'Press Enter to start.' + (' Ctrl-T shows details at any time.' if hasattr(signal, 'SIGINFO') else '')) + ' ')
         except EOFError:
             pass
 

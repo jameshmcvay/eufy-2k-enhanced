@@ -124,13 +124,14 @@ def download(target,ssh,camera,output,**selection):
     clips=[c for c in found['clips'] if not c['recording']]
     skipped=[c['name'] for c in found['clips'] if c['recording']]
     require(len(clips)<=MAX_DOWNLOAD,f'{len(clips)} clips selected; download at most {MAX_DOWNLOAD} at a time.')
+    from host import shown_path
     root=Path(output).expanduser()/camera
     results=[]
     for clip in clips:
         folder=root/clip['folder'];folder.mkdir(parents=True,exist_ok=True)
         final=folder/clip['name']
         if final.exists() and final.stat().st_size==clip['size']:
-            results.append({**clip,'local':str(final),'status':'already downloaded'});continue
+            results.append({**clip,'local':shown_path(final),'status':'already downloaded'});continue
         part=final.with_suffix('.mp4.part')
         data=ssh(target,'cat '+shlex.quote(CARD+'/'+clip['path']),binary=True,timeout=30+clip['size']//200000)
         if len(data)!=clip['size']:
@@ -140,6 +141,6 @@ def download(target,ssh,camera,output,**selection):
         if not duration:
             part.unlink();results.append({**clip,'status':'not a readable MP4; not saved'});continue
         part.rename(final)
-        results.append({**clip,'local':str(final),'status':'saved','duration_s':round(duration,1)})
-    return {'camera':camera,'output':str(root),'clips':results,'still_recording':skipped,
+        results.append({**clip,'local':shown_path(final),'status':'saved','duration_s':round(duration,1)})
+    return {'camera':camera,'output':shown_path(root),'clips':results,'still_recording':skipped,
             'camera_changes':False}

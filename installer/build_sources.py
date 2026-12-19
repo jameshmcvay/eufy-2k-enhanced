@@ -5,7 +5,7 @@ from common import ROOT, require
 
 # Explicit inputs keep unrelated docs/CLI edits from forcing a firmware rebuild.
 INPUTS = (
-    'installer/build.py', 'installer/build_sources.py', 'installer/common.py',
+    'installer/build.py', 'installer/host.py', 'installer/build_sources.py', 'installer/common.py',
     'installer/update_policy.py', 'installer/shell_strip.py', 'installer/cloud_policy.py', 'installer/vendor_log.py', 'installer/rtsp_auth_policy.py', 'installer/homekit_refresh.py', 'installer/clock_build.py', 'installer/fdk_headers.py', 'installer/pairing.py',
     *('installer/assets/'+name for name in (
         'onvif_boot.sh', 'localoptions.h', 'start-ssh.sh', 'updater_guard.h',
