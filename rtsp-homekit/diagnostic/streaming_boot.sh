@@ -281,6 +281,8 @@ prepare)
         printf '%s\n' "$audio_cursor" > "$runtime/audio-cursor"
         "$package/audio-stream-gate.sh" cursor
     fi
+    # Optional pan and tilt. It checks itself and turns itself off after failed starts.
+    test ! -x /data/eufy-ptz/prepare.sh || /data/eufy-ptz/prepare.sh || :
     touch "$runtime/prepared"
     echo prepared > "$runtime/status"
     ;;

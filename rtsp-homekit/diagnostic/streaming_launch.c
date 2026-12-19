@@ -230,6 +230,17 @@ static int audio48_requested;
 static int homekit_native_requested;
 #endif
 #endif
+/* The optional pan and tilt package is copied here at boot, after its own checks. */
+#define PTZ_MODULE_PATH "/tmp/eufy-ptz/ptz-control.so"
+static int ptz_preload(void) {
+    struct stat st;
+    if(lstat(PTZ_MODULE_PATH,&st)||!S_ISREG(st.st_mode)||st.st_uid!=0||(st.st_mode&0022))return 0;
+    const char *old=getenv("LD_PRELOAD");
+    char value[256];
+    /* A list that does not fit is left as it was: this module is the optional one. */
+    if((size_t)snprintf(value,sizeof(value),"%s:" PTZ_MODULE_PATH,old?old:"")>=sizeof(value))return 0;
+    return setenv("LD_PRELOAD",old?value:PTZ_MODULE_PATH,1);
+}
 static int launch(int streaming,int timing) {
     struct patch_word selected[NWORDS+33+HAP_REFRESH_NWORDS+JPEG_NATIVE_NWORDS+PAIRING_NWORDS]; unsigned count=0;
     if (streaming) for (unsigned i=0;i<NWORDS;i++) selected[count++]=profile_words[i];
@@ -320,6 +331,7 @@ static int launch(int streaming,int timing) {
                setenv("EUFY_CAPTURE_TIME",timing==2?"video-probe-v2":"rtsp-probe-v2",1))_exit(122);
         }
 #endif
+        if(streaming&&ptz_preload())_exit(122);
         if (ptrace(PTRACE_TRACEME, 0, 0, 0)) _exit(120);
         char *args[] = {TARGET_EXE, NULL};
         execv(TARGET_EXE, args);
