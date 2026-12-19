@@ -111,6 +111,7 @@ Add `--validate` for longer decoding checks and guided checks in Home.
 ./eufyctl footage camera get --since 14:00 --until 15:00  # download them
 ./eufyctl recording camera plain --clips events --apply   # plain MP4, motion only
 ./eufyctl talk camera on --apply                          # Talk in the Home app
+./eufyctl mic camera 80 --apply                           # microphone level
 ./eufyctl pairing camera direct --apply                   # add to Home without the Eufy app (untested)
 ./eufyctl osd camera off --apply                          # timestamp overlay
 ./eufyctl resolution camera 2k --apply                    # 2K for RTSP and SD
