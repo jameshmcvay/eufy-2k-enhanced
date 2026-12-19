@@ -90,10 +90,10 @@ static int route(uint32_t base,struct js_state *s,uint32_t *pool,uint32_t *slots
     word(0x1179bec,&worker)||worker>1||word(JS_CHANNEL+0x230,slots)||
     word(JS_CHANNEL+0x244,pool)||!*slots||*slots>32||!js_ptr(*pool)||
     (uint64_t)*pool+*slots*0x188u>0x7ffff000u)return -1;
- static const uint32_t sites[]={0x629a7c,0x60ab84,0x60a9f4,0x60c994,0x629ee8};
+ static const uint32_t sites[]={0x629a7c,0x60ab84,0x60a9f4,0x60c994,0x629ee8,0x4cd354};
  static const uint32_t offsets[]={JS_OFFSET_EUFY_JS_BIND_BRIDGE,JS_OFFSET_EUFY_JS_REGISTER_BRIDGE,
-  JS_OFFSET_EUFY_JS_START_BRIDGE,JS_OFFSET_EUFY_JS_STOP_BRIDGE,JS_OFFSET_EUFY_JS_UNBIND_BRIDGE};
- for(unsigned i=0;i<5;i++){
+  JS_OFFSET_EUFY_JS_START_BRIDGE,JS_OFFSET_EUFY_JS_STOP_BRIDGE,JS_OFFSET_EUFY_JS_UNBIND_BRIDGE,JS_OFFSET_EUFY_JS_PREVIEW_BRIDGE};
+ for(unsigned i=0;i<6;i++){
   uint32_t target=base+offsets[i],expected[]={0x3c190000|(target>>16),0x37390000|(target&65535),0x0320f809,0};
   for(unsigned j=0;j<4;j++)if(!js_eq(&operations,sites[i]+4*j,expected[j]))return -1;
  }return 0;
