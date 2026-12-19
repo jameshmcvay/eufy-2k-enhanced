@@ -107,6 +107,13 @@ def main():
     onvif.add_argument('--apply',action='store_true');onvif.add_argument('--seconds',type=int,default=300)
     onvif.add_argument('--json',action='store_true',help='Print detailed structured status')
     onvif.add_argument('--package',type=Path,help='Use a verified optional package build directory')
+    ptz=sub.add_parser('ptz',help='Pan and tilt: move the lens, or add its buttons to Apple Home (T8410P)',
+                       epilog='save, remove and goto take a position name; names takes four button names: left right up down; park takes on or off.')
+    ptz.add_argument('camera');ptz.add_argument('action',nargs='?',default='status',choices=['status','enable','disable','left','right','up','down','stop','save','goto','remove','names','step','park','unpair'])
+    ptz.add_argument('words',nargs='*',metavar='NAME',help='A position, four button names, or degrees');ptz.add_argument('--steps',type=int,default=1,help='With a direction: 1 to 12 steps')
+    ptz.add_argument('--forget',action='store_true',help='With disable: also remove the Home pairing and saved positions')
+    ptz.add_argument('--apply',action='store_true',help='Change the camera; moving the lens needs no --apply')
+    ptz.add_argument('--json',action='store_true',help='Print structured output')
     restart=sub.add_parser('reboot',help='Normally reboot an enrolled camera and verify its new boot identity')
     restart.add_argument('camera');restart.add_argument('--apply',action='store_true')
     recording=sub.add_parser('recording',help='Inspect SD recording health and output format')
@@ -208,6 +215,9 @@ def main():
     elif a.command=='onvif' and a.action=='status' and not a.json:
         from display import render
         print(render('onvif',dict(result,camera=a.camera)))
+    elif a.command=='ptz' and not a.json:
+        from ptz import render
+        print(render(result,a.camera,a.action,a.apply))
     elif a.command=='check' and not a.json:
         from display import render
         print(render('check',dict(result,camera=a.camera)))
