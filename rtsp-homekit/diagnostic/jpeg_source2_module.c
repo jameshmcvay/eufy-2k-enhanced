@@ -1,7 +1,9 @@
 /* Explicit one-boot trial: pre-main install only. A nonzero installer result
  * MUST abort native startup. No active-process mutation interface. */
 #include <stdint.h>
+#include <stddef.h>
 #include "jpeg_source2_route.h"
+#define CAPTURE_MAX_HOOKS 6
 #include "capture_time_loader.h"
 #include "jpeg_source2_guards.h"
 extern char *getenv(const char *);
@@ -11,7 +13,8 @@ extern char *fgets(char *,int,void *);
 extern int fclose(void *),sscanf(const char *,const char *,...);
 extern int mprotect(void *,unsigned,int),cacheflush(void *,int,int);
 extern void _exit(int);
-extern void eufy_js_bind_bridge(void),eufy_js_register_bridge(void),eufy_js_start_bridge(void),eufy_js_stop_bridge(void),eufy_js_unbind_bridge(void);
+extern int pthread_mutex_lock(void *),pthread_mutex_unlock(void *);
+extern void eufy_js_bind_bridge(void),eufy_js_register_bridge(void),eufy_js_start_bridge(void),eufy_js_stop_bridge(void),eufy_js_unbind_bridge(void),eufy_js_preview_bridge(void);
 struct js_state eufy_jpeg_source2_state;
 uint32_t eufy_jpeg_source2_installed;
 static const uint32_t source_cell[3]={0,2,0},ivs_cell[3]={3,0,0},encoder_cell[3]={1,2,0};
@@ -42,6 +45,24 @@ int eufy_js_unbind(const uint32_t *source,const uint32_t *dest){
 int eufy_js_register(unsigned group,unsigned channel){return finish(js_register(&eufy_jpeg_source2_state,&operations,group,channel));}
 int eufy_js_start(unsigned stream){return finish(js_start_decision(&eufy_jpeg_source2_state,&operations,stream));}
 int eufy_js_stop(unsigned stream){return finish(js_stop_decision(&eufy_jpeg_source2_state,&operations,stream));}
+/* The vendor takes a preview picture every 20 s, queues three and hands Home the
+ * oldest, 40 to 60 s behind. Hand out the newest instead, and let the next one be
+ * taken at the vendor's next tick, so that a Home that keeps asking keeps up. */
+struct js_pictures {
+ int32_t size;void *slots;int32_t oldest,next,free,filled,waiting,closed,count;
+ uint8_t unused[0x38],mutex[24];
+};
+_Static_assert(offsetof(struct js_pictures,filled)==0x14&&offsetof(struct js_pictures,mutex)==0x5c,"Vendor layout");
+int eufy_js_preview(int camera,struct js_pictures *all,void *reader,void *request){
+ if(all&&all->size>1&&all->size<=8&&all->slots){
+  pthread_mutex_lock(all->mutex);
+  if(all->filled>1&&all->filled<=all->size)((void(*)(struct js_pictures *))0x4ae9dc)(all);
+  pthread_mutex_unlock(all->mutex);
+ }
+ int result=((int(*)(int,struct js_pictures *,void *,void *))0x4ae664)(camera,all,reader,request);
+ *(volatile uint8_t *)0x12fc920=19; /* Counts seconds; a picture is due at 20. */
+ return result;
+}
 static int exclusive(void *p){
  (void)p;void *f=fopen("/proc/self/status","r");if(!f)return 0;
  char line[256];int found=0;while(fgets(line,sizeof(line),f)){
@@ -73,9 +94,10 @@ int eufy_jpeg_source2_install(void){
   {0x60ab84,{0x8fc40074,0x8fc5007c,0x0c20e9c7,0},(uint32_t)(uintptr_t)eufy_js_register_bridge},
   {0x60a9f4,{0x8fc20044,0x14400087,0,0x27c20188},(uint32_t)(uintptr_t)eufy_js_start_bridge},
   {0x60c994,{0x8fc20034,0x14400074,0,0x27c2006c},(uint32_t)(uintptr_t)eufy_js_stop_bridge},
-  {0x629ee8,{0x3c0200b4,0x2445813c,0x0c20cadb,0},(uint32_t)(uintptr_t)eufy_js_unbind_bridge}
+  {0x629ee8,{0x3c0200b4,0x2445813c,0x0c20cadb,0},(uint32_t)(uintptr_t)eufy_js_unbind_bridge},
+  {0x4cd354,{0x3c02004d,0x2446d0a4,0x8fc7003c,0x0c12b999},(uint32_t)(uintptr_t)eufy_js_preview_bridge}
  };
- enum capture_install_result result=capture_install(&ops,js_guards,JS_GUARD_COUNT,hooks,5);
+ enum capture_install_result result=capture_install(&ops,js_guards,JS_GUARD_COUNT,hooks,6);
  if(result!=CAPTURE_APPLIED)return -2-(int)result;
  eufy_jpeg_source2_installed=1;return 0;
 }

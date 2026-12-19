@@ -1,4 +1,4 @@
-/* PIC call-site bridges. All five are installed before native main. */
+/* PIC call-site bridges. All six are installed before native main. */
 .abicalls
 .option pic2
 .set noreorder
@@ -43,6 +43,14 @@ CALL_BEGIN eufy_js_register_bridge
  jalr $t9
  lw $a1,0x7c($fp)
 CALL_END eufy_js_register_bridge
+/* The camera number and the picture queue are in $a0 and $a1 already. */
+CALL_BEGIN eufy_js_preview_bridge
+ lui $a2,0x4d
+ addiu $a2,$a2,-0x2f5c
+ lw $t9,%call16(eufy_js_preview)($gp)
+ jalr $t9
+ lw $a3,0x3c($fp)
+CALL_END eufy_js_preview_bridge
 
 /* These replace a branch, not a native function call: preserve all volatile
  * GPRs plus HI/LO from bridge entry. The hook itself replaces T9/RA; $at is

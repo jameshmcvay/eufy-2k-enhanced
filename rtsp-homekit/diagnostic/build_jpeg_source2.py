@@ -11,8 +11,9 @@ REGIONS=((0x629a74,0x629a90),(0x629b7c,0x629b88),(0x60ab84,0x60ab9c),
          (0x60a9f4,0x60aa18),(0x60ac18,0x60ac30),(0x60c994,0x60c9b4),
          (0x60cb6c,0x60cba4),(0x629de0,0x629dfc),(0x629ee0,0x629f00),
          (0x82e6d0,0x82e910),(0x83a71c,0x83a8d4),(0x838c2c,0x838d88),
-         (0x84fbb4,0x84fd6c))
-EXPORTS=tuple('eufy_js_'+x for x in ('bind','register','start','stop','unbind'))+tuple('eufy_js_'+x+'_bridge' for x in ('bind','register','start','stop','unbind'))+('eufy_jpeg_source2_install','eufy_jpeg_source2_installed','eufy_jpeg_source2_state')
+         (0x84fbb4,0x84fd6c),(0x48499c,0x484a64),(0x4ae664,0x4ae9dc),
+         (0x4ae9dc,0x4aeb4c),(0x4cd344,0x4cd36c))
+EXPORTS=tuple('eufy_js_'+x for x in ('bind','register','start','stop','unbind','preview'))+tuple('eufy_js_'+x+'_bridge' for x in ('bind','register','start','stop','unbind','preview'))+('eufy_jpeg_source2_install','eufy_jpeg_source2_installed','eufy_jpeg_source2_state')
 
 def build(vendor,directory,compiler):
     blob=Path(vendor).read_bytes()
@@ -41,7 +42,7 @@ def build(vendor,directory,compiler):
     result=output.read_bytes()
     if result!=repeat.read_bytes():raise ValueError('Module not reproducible')
     imports,symbols=elf_symbols(result)
-    allowed={'getenv','strcmp','readlink','fopen','fgets','fclose','sscanf','mprotect','cacheflush','_exit'}
+    allowed={'getenv','strcmp','readlink','fopen','fgets','fclose','sscanf','mprotect','cacheflush','_exit','pthread_mutex_lock','pthread_mutex_unlock'}
     if imports-allowed or set(symbols)!=set(EXPORTS):raise ValueError('Unexpected module ABI: '+repr((imports,set(symbols))))
     pos=struct.unpack_from('<I',result,28)[0];size,count=struct.unpack_from('<HH',result,42)
     for i in range(count):

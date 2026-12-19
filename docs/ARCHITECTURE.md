@@ -42,6 +42,15 @@ encoder target. Remaining gaps are visible in the encoder queue itself; steady
 25 fps and rendered A/V synchronization are not yet established. HomeKit-inclusive
 timing remains experimental; native HomeKit HEVC work is parked for this release.
 
+### Preview picture in Home
+
+Eufy's program takes a preview picture every 20 seconds, queues three and hands
+Home the oldest, so the preview runs 40 to 60 seconds behind. With `steady20` the
+`jpeg-source2.so` module hands out the newest one instead and lets the next be
+taken within a second of each request, through Eufy's own timer. While Home keeps
+asking, each picture is therefore about as old as the time since Home last asked.
+The first one can be up to 20 seconds old.
+
 ## Startup and control
 
 The image includes the reviewed vendor executable, guarded runtime patches,
