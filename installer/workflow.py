@@ -456,7 +456,38 @@ class Connection:
             try:self.process.wait(timeout=3)
             except subprocess.TimeoutExpired:self.process.kill();self.process.wait()
 
-def reconnect_if_closed(client,state,settle=3,attempts=2):
+# Some cameras end a new session within a quarter second; one held this long has stayed up.
+HOLD=5
+
+class EarlyClose(Stop):pass
+
+def held(client,seconds):
+    """True if the session stays open for the whole hold."""
+    deadline=time.monotonic()+seconds
+    while not client.closed and client.process.poll() is None:
+        if time.monotonic()>=deadline:return True
+        time.sleep(0.1)
+    return False
+
+def open_connection(state,timeout=50,attempts=5,connect_attempts=1,pause=1):
+    """A verified P2P session that stayed open for HOLD seconds; retried only before anything is sent."""
+    failures=0
+    for attempt in range(attempts):
+        client=Connection(state)
+        try:
+            client.connect(timeout=timeout)
+            if not held(client,HOLD):
+                raise EarlyClose('The camera kept closing the local P2P connection right after it opened. No update command sent.')
+            return client
+        except EarlyClose:
+            client.close()
+            if attempt+1==attempts:raise
+        except BaseException as error:
+            client.close();failures+=1
+            if not isinstance(error,Stop) or failures>=connect_attempts or attempt+1==attempts:raise
+        time.sleep(pause)
+
+def reconnect_if_closed(client,state,settle=3):
     """Some cameras drop the P2P session at the redirect; reconnect before anything is sent."""
     deadline=time.monotonic()+settle
     while time.monotonic()<deadline and not client.closed and client.process.poll() is None:time.sleep(0.1)
@@ -464,15 +495,7 @@ def reconnect_if_closed(client,state,settle=3,attempts=2):
     client.close()
     from guide import say
     say('The camera closed the local connection; reconnecting before the update request…','· Reconnecting to the camera…')
-    for attempt in range(attempts):
-        replacement=Connection(state)
-        try:
-            replacement.connect(timeout=22)
-            require(not replacement.closed and replacement.process.poll() is None,'The replacement P2P connection closed at once.')
-            return replacement
-        except BaseException as error:
-            replacement.close()
-            if not isinstance(error,Stop) or attempt+1==attempts:raise
+    return open_connection(state,timeout=22,connect_attempts=2)
 
 def transfer(state,install):
     s,n=configured(state);session(state,fresh=True)
@@ -525,7 +548,7 @@ def transfer(state,install):
         else:raise KeyboardInterrupt
     signal.signal(signal.SIGINT,interrupt)
     try:
-        client=Connection(state);client.connect()
+        client=open_connection(state)
         from guide import say
         say('Local connection ready. Using the selected camera Bluetooth connection…','· Listening for the camera over Bluetooth…')
         redirect_attempted=True

@@ -13,6 +13,7 @@ PUBLISHED=STATE+'/homekit-talk-published'
 TRIAL=STATE+'/homekit-talk-trial'
 VERSION='/system/streaming-v1/talk-version'
 REPORT='/tmp/eufy-homekit-talk.json'
+RECORDING=STATE+'/recording-mode'
 MODE='play24-v1'
 RUNNING={0:'off',1:'count trial',2:'on, 16 kHz trial',3:'on'}
 
@@ -23,6 +24,9 @@ printf 'saved='; if test -L {SETTING}; then echo invalid; elif test -f {SETTING}
 printf 'home='; if test -f {PUBLISHED} && test ! -L {PUBLISHED}; then r {PUBLISHED} 8; echo; else echo absent; fi
 printf 'trial='; if test -e {TRIAL} || test -L {TRIAL}; then echo armed; else echo none; fi
 printf 'running='; if test -f {REPORT}; then r {REPORT} 512; echo; else echo absent; fi
+printf 'recording='; if test -L {RECORDING}; then echo invalid; elif test ! -e {RECORDING}; then echo native
+elif test -f {RECORDING} && test "$(wc -c < {RECORDING})" -le 16; then v=$(cat {RECORDING}); case "$v" in native|plain) echo "$v";; *) echo invalid;; esac
+else echo invalid; fi
 '''
 
 def parse(text):
@@ -30,8 +34,8 @@ def parse(text):
     values={}
     for line in text.splitlines():
         key,sep,value=line.partition('=')
-        if sep and key in ('version','saved','home','trial','running') and key not in values:values[key]=value.strip()
-    require(len(values)==5,'Unexpected Talk status reply.')
+        if sep and key in ('version','saved','home','trial','running','recording') and key not in values:values[key]=value.strip()
+    require(len(values)==6,'Unexpected Talk status reply.')
     saved={'absent':'off',MODE:'on'}.get(values['saved'],'invalid')
     home={'on':'on','off':'off'}.get(values['home'])
     running,counters='off',None
@@ -43,7 +47,10 @@ def parse(text):
             counters={k:report[k] for k in ('payloads','played','decoded','errors') if isinstance(report.get(k),int)}
         else:running='unknown'
     return {'supported':values['version']=='1','saved':saved,'home':home,'trial_armed':values['trial']=='armed',
-            'running':running,'counters':counters}
+            'running':running,'counters':counters,
+            # The start-up gate runs Talk only with plain recording; native exits before it reads the setting.
+            # The status script applies the gate's own checks to the saved format.
+            'recording':values['recording'] if values['recording'] in ('native','plain') else 'unknown'}
 
 def status(target,ssh):
     result=parse(ssh(target,STATUS))
@@ -58,6 +65,7 @@ def configure(target,action,ssh,*,apply=False):
     require(current['supported'],'This firmware has no Talk setting. Update the camera first; nothing was changed.')
     plan={'action':action,'talk':action,'saved_before':current['saved'],'camera_changes':False,
           'effective':'next normal reboot','reboot_required':True}
+    if action=='on' and current['recording']!='plain':plan.update(needs_plain_recording=True,recording=current['recording'])
     if current['saved']==action:return {**plan,'already_saved':True,'reboot_required':False}
     if not apply:return plan
     require(ssh(target,'cat /userdata/user_info/ota_label',binary=True)==bytes(4),

@@ -110,7 +110,7 @@ Add `--validate` for longer decoding checks and guided checks in Home.
 ./eufyctl footage camera                                  # today's clips on the card
 ./eufyctl footage camera get --since 14:00 --until 15:00  # download them
 ./eufyctl recording camera plain --clips events --apply   # plain MP4, motion only
-./eufyctl talk camera on --apply                          # Talk in the Home app
+./eufyctl talk camera on --apply                          # Talk in the Home app (needs plain MP4)
 ./eufyctl pairing camera direct --apply                   # add to Home without the Eufy app (untested)
 ./eufyctl osd camera off --apply                          # timestamp overlay
 ./eufyctl resolution camera 2k --apply                    # 2K for RTSP and SD
@@ -191,6 +191,9 @@ it, because dropped requests slow start-up.
   Home and paired again with it. It is off unless you turn it on.
 - **Talk is new.** It has not been measured beside RTSP and SD recording,
   and chimes, echo and Home's Mute and Volume are untested.
+- **Talk needs plain MP4 recording.** With the camera's own encrypted
+  recording, Talk stays off even when it is saved as on, and
+  `eufyctl talk` says so.
 - **Frame pacing is close, not perfect.** At 20 fps expect about one missing
   frame an hour, and on the fixed camera a rare skip of up to two seconds.
 - **HomeKit recording needs the camera's motion detection on,** and Apple

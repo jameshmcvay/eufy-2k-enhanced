@@ -79,9 +79,17 @@ int html_escape(char *url, int max_len) {
            '''    if (input_size >= sizeof(input_buffer) || memchr(input, 0, input_size) ||
             strstr(input, "<!") || !service_ctx.user || !service_ctx.password) return 2;
     // Warning: init_xml changes the input string''')
+    # Home Assistant checks the SOAP reason case-sensitively before falling
+    # back to the serial number. Keep the method blocked and both fault codes.
     change('onvif_simple_server.c','    log_debug("Method: %s", method);',
            '''    if (!eufy_method_allowed(prog_name, method)) {
-        send_action_not_supported_fault(prog_name); close_xml(); fclose(fLog); return 0;
+        if (method && !strcmp(prog_name, "device_service") && !strcmp(method, "GetNetworkInterfaces")) {
+            send_fault(prog_name, "Receiver", "ter:ActionNotSupported", "ter:NotSupported",
+                       "Optional action not implemented", "The requested action is not implemented by the device.");
+        } else {
+            send_action_not_supported_fault(prog_name);
+        }
+        close_xml(); fclose(fLog); return 0;
     }
     log_debug("Method: %s", method);''')
     change('onvif_simple_server.c','                    b64_decode((unsigned char *) security.nonce, strlen(security.nonce), nonce, &nonce_size);',

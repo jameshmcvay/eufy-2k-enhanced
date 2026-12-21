@@ -1,6 +1,11 @@
 """Concise read-only CLI views. Structured output remains available with --json."""
 import time
 
+def talk_needs_plain(camera,recording):
+    if recording=='native':
+        return ('Talk runs only with plain MP4 recording. This camera records natively, so Talk stays off whatever is saved. '
+                f'Switch with: ./eufyctl recording {camera} plain --apply')
+    return f'Talk runs only with plain MP4 recording, and the saved recording format could not be read: ./eufyctl recording {camera}'
 
 def ago(seconds):
     if seconds<120:return f'{seconds} s'
@@ -87,7 +92,9 @@ def render(command,result):
             lines.append(f"This boot: {counters['payloads']} audio packets from Home, {counters.get('played',0)} played, "
                          f"{counters.get('errors',0)} decoder errors.")
         if result.get('trial_armed'):lines.append('A one-boot Talk trial is armed for the next start-up.')
-        if not result.get('saved_matches_runtime'):lines.append('Saved and running settings differ; a normal reboot applies the saved setting.')
+        if result['saved']=='on' and result.get('recording')!='plain':
+            lines.append(talk_needs_plain(result['camera'],result.get('recording')))
+        elif not result.get('saved_matches_runtime'):lines.append('Saved and running settings differ; a normal reboot applies the saved setting.')
         return '\n'.join(lines)
     if command=='pairing':
         names={'direct':'Direct: Home pairs with the code on the camera','eufy':"Through the Eufy app (Eufy's own check)",
@@ -370,6 +377,11 @@ def render(command,result):
         return f'Run RTSP and SD recording at {label} from the next reboot. Add --apply to save.'
     if command=='talk-change':
         cam=result['camera'];state=result['talk']
+        if result.get('needs_plain_recording'):
+            warning=talk_needs_plain(cam,result.get('recording'))
+            if result.get('already_saved'):return 'HomeKit Talk is already saved as on.\n'+warning
+            if result.get('camera_changes'):return 'HomeKit Talk saved as on and read back.\n'+warning
+            return 'Save HomeKit Talk as on. Add --apply to save.\n'+warning
         if result.get('already_saved'):return f'HomeKit Talk is already saved as {state}.'
         if result.get('camera_changes'):
             return (f'HomeKit Talk saved as {state} and read back. It takes effect after: ./eufyctl reboot {cam} --apply\n'
